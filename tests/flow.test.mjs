@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getSection, setSection, slugify } from '../flow/flow.mjs';
+import { getSection, parseArgs, setSection, slugify, VERSION } from '../flow/flow.mjs';
 
 // The tests of flow/flow.mjs. Each test uses a new temporary repository with a local bare remote, and a
 // stand-in agent (tests/fixtures/flow-fake-agent.mjs). No test starts a real harness, and none is a paid run.
@@ -372,4 +372,161 @@ test('a new project: the first commit does not take the staged files of the user
   assert.match(result.stdout, /this new repository has files that are not in a commit/);
   assert.equal(git(repo, 'show', '--stat', '--format=%s', 'main'), 'Start', 'the first commit is empty');
   assert.match(git(repo, 'status', '--porcelain'), /^A  draft\.txt$/m, 'the file of the user stays staged');
+});
+
+test('status and clean: a squash merge is a merge', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  const task = theTask(repo);
+  // The user merges the pull request with a squash: main gets one new commit, and no commit of the branch.
+  git(repo, 'merge', '-q', '--squash', `flow/${task.slug}`);
+  git(repo, 'commit', '-q', '-m', 'add a hello file (squash)');
+  git(repo, 'push', '-q', 'origin', 'main');
+  assert.match(run(repo, ['status']).stdout, /merged\s+fake\s+run flow clean/);
+  assert.match(run(repo, ['clean']).stdout, new RegExp(`Removed ${task.slug}`));
+  assert.ok(!fs.existsSync(task.tree));
+});
+
+function setConfig(repo, change) {
+  const file = path.join(repo, '.flow.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change }));
+}
+
+test('command line: a wrong option or command is an error, and starts nothing', (t) => {
+  const { repo } = makeRepo(t);
+  const typo = run(repo, ['start', 'add a hello file', '--harnes', 'fake']);
+  assert.equal(typo.status, 1);
+  assert.match(typo.stderr, /unknown option "--harnes"\. It takes: --harness, /);
+  assert.ok(!fs.existsSync(`${repo}.worktrees`), 'a wrong option makes no task');
+  const dry = run(repo, ['clean', '--dry-run']);
+  assert.equal(dry.status, 1);
+  assert.match(dry.stderr, /unknown option "--dry-run"\. It takes: --force\./);
+  assert.match(run(repo, ['status', '--force']).stderr, /It takes no option\./);
+  const noValue = run(repo, ['start', 'add a hello file', '--check']);
+  assert.equal(noValue.status, 1);
+  assert.match(noValue.stderr, /the option "--check" needs a value/);
+  const bogus = run(repo, ['bogus']);
+  assert.equal(bogus.status, 1);
+  assert.match(bogus.stderr, /unknown command "bogus"/);
+  assert.deepEqual(parseArgs(['a task', '--check', '', '--no-push'], ['check', 'no-push']), { _: ['a task'], check: '', noPush: true });
+});
+
+test('command line: the version and the help', (t) => {
+  const { repo } = makeRepo(t);
+  const pkg = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
+  assert.equal(VERSION, pkg.version, 'the script and package.json have the same version');
+  const version = run(repo, ['--version']);
+  assert.equal(version.status, 0);
+  assert.match(version.stdout, new RegExp(`^flow ${VERSION.replaceAll('.', '\\.')} \\(node v`));
+  for (const args of [[], ['--help'], ['-h'], ['help'], ['start', '--help'], ['clean', '-h']]) {
+    const help = run(repo, args);
+    assert.equal(help.status, 0, args.join(' '));
+    assert.match(help.stdout, /one task = one branch = one pull request/);
+  }
+  assert.ok(!fs.existsSync(`${repo}.worktrees`), 'the help makes no task');
+});
+
+test('start: a harness program that is not on the PATH stops before the branch', (t) => {
+  const { repo } = makeRepo(t);
+  setConfig(repo, { harnesses: { fake: ['node', fake, '{prompt}'], gone: ['no-such-program-of-flow', '{prompt}'] } });
+  for (const args of [['--harness', 'gone'], ['--reviewer', 'gone']]) {
+    const result = run(repo, ['start', 'add a hello file', ...args]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /the harness "gone" needs the program "no-such-program-of-flow", and it is not on the PATH/);
+  }
+  assert.ok(!fs.existsSync(`${repo}.worktrees`));
+  assert.equal(git(repo, 'branch', '--list', 'flow/*'), '');
+});
+
+test('start: a failed agent run prints the end of its log', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'crash');
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /writer ended with exit code 3\. The end of its log:\n(.*\n)*.*BLOCKED, and stop\./);
+});
+
+test('start: the notes on a missing check and on local work', (t) => {
+  const { repo } = makeRepo(t);
+  const quiet = run(repo, ['start', 'add a hello file']);
+  assert.doesNotMatch(quiet.stdout, /Note:/);
+  fs.writeFileSync(path.join(repo, 'local.txt'), 'not pushed\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'a local commit');
+  const result = run(repo, ['start', 'add a second hello file', '--check', '']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Note: the task starts from origin\/main\. Your local commits and changes that are not there are not in the task\./);
+  assert.match(result.stdout, /Note: no check command\. The review is the only check\./);
+});
+
+test('setup: the command runs in the new worktree, and it can write only ignored files', (t) => {
+  const { repo } = makeRepo(t);
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'local.env\n');
+  setConfig(repo, { setup: 'echo "$FLOW_ROOT" > local.env' });
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'add a setup');
+  git(repo, 'push', '-q', 'origin', 'main');
+  const result = run(repo, ['start', 'add a hello file']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const task = theTask(repo);
+  assert.equal(fs.readFileSync(path.join(task.tree, 'local.env'), 'utf8').trim(), fs.realpathSync(repo), 'the file is there after the check and the review');
+  assert.doesNotMatch(git(task.tree, 'ls-files'), /local\.env/);
+
+  const stray = makeRepo(t);
+  setConfig(stray.repo, { setup: 'echo x > stray.txt' });
+  const strayRun = run(stray.repo, ['start', 'add a hello file']);
+  assert.equal(strayRun.status, 2);
+  assert.match(strayRun.stdout, /FAILED/);
+  const strayTask = theTask(stray.repo);
+  assert.match(strayTask.text, /the setup command wrote files that git does not ignore[^]*stray\.txt/);
+  assert.doesNotMatch(git(strayTask.tree, 'ls-files'), /stray\.txt/);
+
+  const broken = makeRepo(t);
+  setConfig(broken.repo, { setup: 'echo no packages >&2; exit 7' });
+  assert.equal(run(broken.repo, ['start', 'add a hello file']).status, 2);
+  assert.match(theTask(broken.repo).text, /FAILED: the setup command `echo no packages >&2; exit 7` failed:\n\nno packages/);
+});
+
+test('result: the driver names the files to look at first', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'risky-files');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(getSection(theTask(repo).text, 'Result'), /^- Look first: package\.json, tests\/hello\.test\.mjs$/m);
+  const plain = makeRepo(t);
+  assert.equal(run(plain.repo, ['start', 'add a hello file']).status, 0);
+  assert.doesNotMatch(getSection(theTask(plain.repo).text, 'Result'), /Look first/);
+});
+
+test('run record: one line for each run, and clean keeps it', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file'], 'bad-first').status, 0);
+  const task = theTask(repo);
+  const file = path.join(repo, '.git', 'flow', 'runs.jsonl');
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines.map((line) => line.role ?? line.state), ['writer', 'check', 'writer-fix', 'check', 'reviewer', 'ready']);
+  assert.deepEqual(lines.map((line) => line.ok).filter((ok) => ok !== undefined), [false, true]);
+  for (const line of lines) {
+    assert.equal(line.task, task.slug);
+    assert.equal(line.version, VERSION);
+    assert.match(line.time, /^\d{4}-\d{2}-\d{2}T/);
+  }
+  assert.deepEqual({ harness: lines[0].harness, exit: lines[0].exit, timedOut: lines[0].timedOut }, { harness: 'fake', exit: 0, timedOut: false });
+  assert.equal(run(repo, ['clean', task.slug, '--force']).status, 0);
+  assert.ok(fs.existsSync(file), 'the record stays after a clean');
+  assert.match(run(repo, ['status']).stdout, /No task/);
+});
+
+test('prompts: the rules on the check, on an unclear task, and on the review', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  const logs = path.join(repo, '.git', 'flow', theTask(repo).slug);
+  const writer = fs.readFileSync(path.join(logs, 'writer.log'), 'utf8');
+  assert.match(writer, /When the Ask can be read in 2 ways that lead to different code/);
+  assert.match(writer, /one line "Assumption: <text>"/);
+  assert.match(writer, /Do not weaken the check to make it pass\. The check is the tests, /);
+  assert.match(writer, /If a test is wrong, correct the test and say why in "Summary"\./);
+  const reviewer = fs.readFileSync(path.join(logs, 'reviewer.log'), 'utf8');
+  assert.match(reviewer, /Do not report style, naming, or wording\./);
+  assert.match(reviewer, /Do not trust the section "Summary" or a code comment/);
+  assert.match(reviewer, /Check each line "Assumption:" of the Plan against the Ask\./);
+  assert.match(reviewer, /Put the most serious first, and write at most 5\./);
 });

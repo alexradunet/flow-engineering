@@ -62,6 +62,12 @@ if (prompt.startsWith('You and the user design')) {
     fs.writeFileSync('wiki/greeting.md', '# Greeting\n\nThe check reads only the first word of hello.txt.\n');
     fs.appendFileSync('wiki/index.md', '- [Greeting](greeting.md): what the check reads\n');
   }
+  if (mode === 'risky-files') {
+    // Files that a person reads first: a test, and a setting of the check.
+    fs.mkdirSync('tests', { recursive: true });
+    fs.writeFileSync('tests/hello.test.mjs', '// a test\n');
+    fs.writeFileSync('package.json', '{}\n');
+  }
   fs.writeFileSync('hello.txt', mode === 'bad-first' ? 'wrong\n' : 'hello\n');
   if (mode === 'crash') process.exit(3);
 }

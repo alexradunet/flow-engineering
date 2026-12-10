@@ -8,31 +8,87 @@ One tool for agent work: one task, one branch, one pull request.
 4. A fresh agent reviews the change, and the first agent answers each finding.
 5. You read one page, and you merge the pull request.
 
-For large work, you design with an agent first, and a fresh agent tests the design before the build.
+For work that is not clear, you design with an agent first, and a fresh agent tests the design before the build.
 
 The files remember (the task file and the wiki), and each agent run starts fresh. This is the Elephant-Goldfish model of Dave Rensin.
 
-## 🚀 Start
+> ⚠️ An agent that Flow starts runs with the rights of your user, and Flow adds no sandbox. The merge protects `main`. It does not protect your machine or your secrets. Use Flow in a repository that you trust, with a task that you wrote.
 
-Flow is one script with no dependency. It needs Node 20 or later, git, and one agent harness: Claude Code, Pi, Codex CLI, or OpenCode.
+## 📥 Install
+
+Flow is one script with no dependency. It needs Node 20 or later, git, and one agent harness that is logged in: Claude Code or Pi. Each other harness is one setting ([docs/flow.md](docs/flow.md)). It runs on Linux and macOS.
+
+**One file from a release.** You can read the whole tool before you run it.
+
+```bash
+mkdir -p ~/.local/bin
+curl -fsSLo ~/.local/bin/flow.mjs https://raw.githubusercontent.com/alexradunet/flow-engineering/v0.0.1/flow/flow.mjs
+chmod +x ~/.local/bin/flow.mjs
+ln -s flow.mjs ~/.local/bin/flow
+flow --version
+```
+
+The folder `~/.local/bin` must be on your PATH.
+
+**A clone.** Add an alias to your shell profile:
 
 ```bash
 alias flow='node "/path/to/this/repository/flow/flow.mjs"'
 ```
 
-With Nix, the flake gives the command `flow` as `packages.<system>.default`, and `overlays.default` adds `pkgs.flow-engineering`.
+**Nix.** The flake gives the command `flow` as `packages.<system>.default`, and `overlays.default` adds `pkgs.flow-engineering`.
+
+The npm package `flow-bin` (a type checker) also installs a command with the name `flow`. When you have both, give this tool a different alias.
+
+## 🚀 Quick start
+
+This makes a new repository and runs one small task in it. The run uses your harness, so it uses your plan or your credit.
+
+```bash
+mkdir hello && cd hello && git init
+flow start "Add a file hello.txt with the word hello." --check "test -f hello.txt"
+```
+
+Flow prints `READY` and the path of the worktree. The branch is `flow/<date>-<words>`. Then:
+
+```bash
+flow status                 # the task, its state, and your next step
+git diff main...flow/<task> # the change, with the task file that tells what was done
+git merge flow/<task>       # in a repository with a remote, you merge the pull request
+flow clean                  # remove the worktree and the branch of the merged task
+```
+
+In a repository with a remote `origin`, Flow pushes the branch and prints the text for the pull request. Flow calls no code host and needs no `gh`.
 
 ## 🧭 Pick your path
 
 | Your case | Command |
 |---|---|
-| Small, clear work | `flow start "<task>"` |
-| Large or unclear work | `flow design "<task>"`, then `flow build <task>` |
-| Old code base, first time | `flow map` |
+| Clear work, where a wrong result is cheap | `flow start "<task>"` |
+| Work that can be read in 2 ways, or where a wrong result is costly | `flow design "<task>"`, then `flow build <task>` |
+| Old code base, first time | `flow map` (experimental) |
 | See the tasks | `flow status` |
 | After a merge | `flow clean` |
 
-The page [docs/flow.md](docs/flow.md) has the rest: the task file, the wiki as memory, the states, the harnesses, the settings, and the limits.
+The page [docs/flow.md](docs/flow.md) has the rest: the task file, the wiki as memory, the states, the harnesses, the settings, the recipes, and the limits.
+
+## 🧪 Before 1.0
+
+- Each release before 1.0 can change the commands, the settings, the prompts, and the format of the task file. [CHANGELOG.md](CHANGELOG.md) names each change.
+- The public interface is: the 6 commands and their options, the keys of `.flow.json`, the exit codes, the names of the states, and the names of the sections of a task file.
+- Flow sends no telemetry. Its run record is a local file in the Git directory.
+
+## 🐘 Flow and the Elephant-Goldfish plugin
+
+Google publishes a plugin for the same model: [elephant-goldfish-model](https://github.com/google/elephant-goldfish-model). The plugin designs and reviews a design, and it needs a harness that can make fresh subagents. Flow also builds the change, runs your check, and reviews the diff. Its fresh reader is a new process, so it works with each harness that takes a prompt.
+
+## 🗑️ Uninstall
+
+1. In each repository, run `flow status`. Remove each task that is left with `flow clean <task> --force`.
+2. Remove the folder `flow` in the Git directory of the repository (`.git/flow`): the logs and the run record.
+3. Remove the script and its link, or the alias.
+
+Flow writes nothing outside the repository, its folder `<repository>.worktrees`, and its Git directory.
 
 ## 📦 Where things live
 
@@ -43,6 +99,7 @@ The page [docs/flow.md](docs/flow.md) has the rest: the task file, the wiki as m
 | `tests/flow.test.mjs` | The tests, with a stand-in agent |
 | `wiki/` | The memory of this repository |
 | `docs/research/` | The evidence behind the rules of Flow |
+| `CHANGELOG.md` | What changed in each release |
 
 ## 🛠️ Develop
 
@@ -52,7 +109,7 @@ A change of `main` needs a pull request.
 
 ## 🕰️ History
 
-This repository held the Balaur plugin for Claude Code until 2026-12-10. Flow replaced it. The tag `balaur-final` has the last state with the plugin.
+This repository held the Balaur plugin for Claude Code until 2026-12-10. Flow replaced it, and the history starts again with version 0.0.1.
 
 ## 📄 License
 

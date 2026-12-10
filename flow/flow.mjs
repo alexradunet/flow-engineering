@@ -17,15 +17,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// The same value as "version" in package.json. It is here because the tool is this one file.
+export const VERSION = '0.0.1';
+
 // How to start each harness. `run` is one headless run, `chat` is a session with the user. `{prompt}` is the
-// place of the prompt. `claude` and `pi` were run with this tool. `codex` and `opencode` come from their
-// documentation only.
+// place of the prompt. Only a harness that was run with this tool is here. Each other harness is a setting.
 export const HARNESSES = {
   claude: { run: ['claude', '-p', '{prompt}', '--permission-mode', 'auto'], chat: ['claude', '{prompt}'] },
   pi: { run: ['pi', '-p', '--approve', '{prompt}'], chat: ['pi', '--approve', '{prompt}'] },
-  codex: { run: ['codex', 'exec', '--sandbox', 'workspace-write', '{prompt}'], chat: ['codex', '{prompt}'] },
-  opencode: { run: ['opencode', 'run', '{prompt}'], chat: ['opencode', '--prompt', '{prompt}'] },
 };
+
+// The files that a person reads first in a diff: tests, the settings of the check, CI, the instructions of
+// the agents, and lockfiles.
+const LOOK_FIRST = [
+  /(^|\/)(tests?|__tests__|specs?)\//,
+  /[._-](test|spec)\.[^/]+$/,
+  /(^|\/)test_[^/]+$/,
+  /(^|\/)\.(github|gitlab|forgejo|circleci)\//,
+  /(^|\/)\.gitlab-ci\.yml$/,
+  /(^|\/)(AGENTS|CLAUDE)\.md$/,
+  /(^|\/)\.(claude|pi|codex|opencode|cursor)\//,
+  /^\.flow\.json$/,
+  /(^|\/)(package\.json|tsconfig[^/]*\.json|pyproject\.toml|Makefile|flake\.nix)$/,
+  /(^|\/)[^/]*(eslint|prettier|biome|jest|vitest)[^/]*$/,
+  /(^|\/)([^/]*\.lock|[^/]*-lock\.(json|yaml)|go\.sum)$/,
+];
 
 const SECTIONS = ['Ask', 'Plan', 'Done when', 'Goldfish', 'Summary', 'Review', 'Result'];
 
@@ -45,6 +61,28 @@ function cleanEnv() {
     if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX)$/.test(key)) delete env[key];
   }
   return env;
+}
+
+// The run record: one JSON line for each agent run, each check run, and each end of a task. It is in the Git
+// directory, next to the log folders, and "flow clean" keeps it.
+function record(logDir, entry) {
+  const line = { time: new Date().toISOString(), version: VERSION, task: path.basename(logDir), ...entry };
+  fs.appendFileSync(path.join(path.dirname(logDir), 'runs.jsonl'), `${JSON.stringify(line)}\n`);
+}
+
+// The program of a harness must be on the PATH before a task gets its branch.
+function needProgram(name, config) {
+  const [command] = harnessArgv(name, '', config);
+  const places = command.includes(path.sep) ? [''] : (process.env.PATH ?? '').split(path.delimiter);
+  const found = places.some((place) => {
+    try {
+      fs.accessSync(path.join(place, command), fs.constants.X_OK);
+      return fs.statSync(path.join(place, command)).isFile();
+    } catch {
+      return false;
+    }
+  });
+  if (!found) fail(`the harness "${name}" needs the program "${command}", and it is not on the PATH. Install it, or set "harnesses" in .flow.json.`);
 }
 
 function git(args, cwd, { allowFail = false } = {}) {
@@ -201,49 +239,60 @@ function prompts({ taskFile, check, base, wiki }) {
     : 'No check command exists. Run what you can to show that the work is correct.';
   const rules = 'Rules: change files only in this folder. Do not run git commit and do not run git push: a driver program does that.';
   const blocked = 'write the reason in "Summary", with the first word BLOCKED, and stop.';
+  // "The check" is more than its command. A flat ban on test changes makes results worse, so a wrong test can
+  // be corrected in the open.
+  const keepCheck = 'Do not weaken the check to make it pass. The check is the tests, the settings of the tests, of the linter, and of the types, and the check command. If a test is wrong, correct the test and say why in "Summary".';
   // The wiki is the memory between tasks. A lesson reaches it only through the pull request, so the user curates it.
-  const readWiki = wiki ? `\nFirst read ${wiki}/index.md and each page of ${wiki} that matches the task.` : '';
+  const readWiki = wiki
+    ? `\nFirst read ${wiki}/index.md and each page of ${wiki} that matches the task. A page can be out of date: check the file that it names before you rely on it.`
+    : '';
   const lesson = wiki
-    ? `\nLast, when this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, and add its line to ${wiki}/index.md. When there is no such fact, change nothing in ${wiki}.`
+    ? `\nLast, when this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, name the file that the lesson is about, and add its line to ${wiki}/index.md. A correction or a removal of a page that is false is also a lesson. When there is no such fact, change nothing in ${wiki}.`
     : '';
   const noCode = `Rules: change only the file ${taskFile}. Do not write code. Do not run git commit.`;
   return {
     writer: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.${readWiki}
-1. Write the section "Plan" of that file: at most 10 lines.
+When the Ask can be read in 2 ways that lead to different code, and the code does not decide it, write your questions in "Summary", with the first word BLOCKED, and stop.
+1. Write the section "Plan" of that file: at most 10 lines. Write each assumption that you make about the Ask as one line "Assumption: <text>".
 2. Write the section "Done when": the checks that show the task is done.
 3. Do the work. Keep the change as small as the task permits.
 4. ${checkLine}
 5. Write the section "Summary": at most 5 lines on what changed and why.${lesson}
 ${rules}
-If you cannot do the task, or a check cannot pass, do not change the check: ${blocked}`,
+${keepCheck}
+If you cannot do the task, or the check cannot pass with honest work, ${blocked}`,
     builder: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.${readWiki}
 The user approved the sections "Plan" and "Done when". Follow the plan exactly. Do not change these 2 sections.
 1. Do the work that the plan names, file by file.
 2. ${checkLine}
 3. Write the section "Summary": at most 5 lines on what changed and why.${lesson}
 ${rules}
-If the plan cannot work, or a check cannot pass, do not change the plan and do not change the check: ${blocked}`,
+${keepCheck}
+If the plan cannot work, or the check cannot pass with honest work, do not change the plan: ${blocked}`,
     fix: (output) => `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.
 The check command \`${check}\` failed after the work. This is the end of its output:
 
 ${output}
 
-Correct the work until the check passes. Do not change the check to make it pass. Update "Summary" in ${taskFile} when it is not correct any more.
+Correct the work until the check passes. Update "Summary" in ${taskFile} when it is not correct any more.
 ${rules}
-If the check cannot pass, ${blocked}`,
+${keepCheck}
+If the check cannot pass with honest work, ${blocked}`,
     reviewer: `You review one change. A different agent wrote it, and you see it for the first time.
 1. Read the file ${taskFile}: the sections "Ask", "Plan", and "Done when".
 2. Read the change: run \`git diff ${base}...HEAD\`.
-3. Look for defects: wrong behavior, a part of the Ask or of the Plan that is missing, a test that is missing or wrong, and a risk for the person who merges.
-4. Write each defect as one list item that starts with "- " in the section "Review" of ${taskFile}, with the file and the line. Write only what you can show in the code.
-5. When you find no defect, write "No findings." in that section.
+3. Look for defects of behavior: wrong behavior, a part of the Ask or of the Plan that is missing, a test that is missing or wrong, and a risk for the person who merges. Do not report style, naming, or wording.
+4. Do not trust the section "Summary" or a code comment: compare each claim with the diff. A test that was removed, skipped, or loosened with no need in the Ask is a defect. Check each line "Assumption:" of the Plan against the Ask.
+5. Write each defect as one list item that starts with "- " in the section "Review" of ${taskFile}, with the file and the line. Write only what you can show in the code. Put the most serious first, and write at most 5.
+6. When you find no defect, write "No findings." in that section.
 Rules: change only the section "Review" of ${taskFile}. Change no other file. Do not correct a defect. Do not run git commit.`,
     resolve: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}. A reviewer wrote findings in the section "Review".
 For each finding: correct the code, or reject the finding with one reason.
 Under each finding, add one line: "Fixed: <what you did>" or "Rejected: <reason>".
 ${checkLine}
 ${rules}
-If the check cannot pass, ${blocked}`,
+${keepCheck}
+If the check cannot pass with honest work, ${blocked}`,
     // The elephant: a session with the user that holds the context and writes the design. It writes no code.
     elephant: `You and the user design one change together. Read the file ${taskFile}: the section "Ask" is what the user wants.${readWiki}
 Read the code that the Ask touches. For a new project there is none.
@@ -295,9 +344,18 @@ function runAgent({ role, harness, prompt, cwd, logDir, minutes, config }) {
   });
   fs.closeSync(fd);
   const seconds = Math.round((Date.now() - started) / 1000);
-  if (result.error?.code === 'ETIMEDOUT') return { ok: false, why: `${role} did not finish in ${minutes} minutes`, log };
-  if (result.error) return { ok: false, why: `${role} did not start: ${result.error.message}`, log };
-  if (result.status !== 0) return { ok: false, why: `${role} ended with exit code ${result.status}`, log };
+  const timedOut = result.error?.code === 'ETIMEDOUT';
+  record(logDir, { role, harness, exit: result.status, timedOut, seconds });
+  let why = '';
+  if (timedOut) why = `${role} did not finish in ${minutes} minutes`;
+  else if (result.error) why = `${role} did not start: ${result.error.message}`;
+  else if (result.status !== 0) why = `${role} ended with exit code ${result.status}`;
+  if (why) {
+    // The end of the log is often the whole answer: a login that ended, a rate limit, a wrong option.
+    const end = fs.readFileSync(log, 'utf8').trim().split('\n').slice(-15).join('\n    ');
+    console.log(`  ${why}. The end of its log:\n    ${end || '(the log is empty)'}`);
+    return { ok: false, why, log };
+  }
   console.log(`  ${role} is done (${seconds} s).`);
   return { ok: true, log };
 }
@@ -314,14 +372,40 @@ function runCheck(check, cwd, logDir) {
   if (!check) return { ran: false, ok: true, tail: 'No check command.' };
   const log = path.join(logDir, 'check.log');
   const fd = fs.openSync(log, 'w');
+  const started = Date.now();
   const result = spawnSync(check, { cwd, env: cleanEnv(), shell: true, stdio: ['ignore', fd, fd], timeout: 30 * 60 * 1000 });
   fs.closeSync(fd);
   git(['reset', '-q', '--hard'], cwd);
   git(['clean', '-qfd'], cwd);
   const lines = fs.readFileSync(log, 'utf8').trim().split('\n').slice(-25);
-  if (result.error?.code === 'ETIMEDOUT') lines.push('The check did not finish in 30 minutes.');
+  const timedOut = result.error?.code === 'ETIMEDOUT';
+  if (timedOut) lines.push('The check did not finish in 30 minutes.');
   else if (result.error) lines.push(`The check did not start: ${result.error.message}`);
-  return { ran: true, ok: result.status === 0 && !result.error, tail: lines.join('\n') };
+  const ok = result.status === 0 && !result.error;
+  record(logDir, { role: 'check', exit: result.status, timedOut, seconds: Math.round((Date.now() - started) / 1000), ok });
+  return { ran: true, ok, tail: lines.join('\n') };
+}
+
+// The setup command of .flow.json: it gives a new worktree what git does not hold, for example the packages
+// and a local settings file. FLOW_ROOT is the main checkout. The driver commits each file that git does not
+// ignore, so a setup can write only ignored files.
+function runSetup(task) {
+  const { setup } = task.config;
+  if (!setup) return;
+  const log = path.join(task.logDir, 'setup.log');
+  const fd = fs.openSync(log, 'w');
+  console.log(`  Setup: ${setup}`);
+  const result = spawnSync(setup, { cwd: task.tree, env: { ...cleanEnv(), FLOW_ROOT: task.root }, shell: true, stdio: ['ignore', fd, fd], timeout: 30 * 60 * 1000 });
+  fs.closeSync(fd);
+  record(task.logDir, { role: 'setup', exit: result.status, ok: result.status === 0 && !result.error });
+  const stray = git(['status', '--porcelain'], task.tree).out;
+  git(['reset', '-q', '--hard'], task.tree);
+  git(['clean', '-qfd'], task.tree);
+  if (result.status !== 0 || result.error) {
+    const end = fs.readFileSync(log, 'utf8').trim().split('\n').slice(-15).join('\n');
+    stopper(task)('failed', `the setup command \`${setup}\` failed:\n\n${end || result.error?.message || ''}`);
+  }
+  if (stray) stopper(task)('failed', `the setup command wrote files that git does not ignore, and the driver removed them:\n\n${stray}\n\nAdd them to .gitignore, or change "setup" in .flow.json.`);
 }
 
 function commitAll(cwd, message) {
@@ -358,16 +442,27 @@ function pullRequestUrl(root, branch) {
   return match ? `https://github.com/${match[1]}/${match[2]}/pull/new/${branch}` : '';
 }
 
-function parseArgs(argv) {
+// The options that each command takes. An option that is not here is an error: a typing mistake must not
+// start a run with a default.
+const WORK_OPTIONS = ['harness', 'reviewer', 'check', 'minutes', 'no-push'];
+const COMMANDS = { start: WORK_OPTIONS, design: WORK_OPTIONS, build: WORK_OPTIONS, map: WORK_OPTIONS, status: [], clean: ['force'] };
+
+export function parseArgs(argv, allowed) {
   const options = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--no-push') options.noPush = true;
+    if (arg === '-h' || arg === '--help') options.help = true;
+    else if (!arg.startsWith('--')) options._.push(arg);
+    else if (!allowed.includes(arg.slice(2))) {
+      const list = allowed.length ? `It takes: ${allowed.map((name) => `--${name}`).join(', ')}` : 'It takes no option';
+      throw new Error(`unknown option "${arg}". ${list}.`);
+    } else if (arg === '--no-push') options.noPush = true;
     else if (arg === '--force') options.force = true;
-    else if (arg.startsWith('--')) {
+    else {
+      if (i + 1 >= argv.length) throw new Error(`the option "${arg}" needs a value.`);
       options[arg.slice(2)] = argv[i + 1];
       i += 1;
-    } else options._.push(arg);
+    }
   }
   return options;
 }
@@ -410,8 +505,8 @@ function create(options, state) {
   const writer = options.harness ?? config.harness ?? 'claude';
   const reviewer = options.reviewer ?? config.reviewer ?? writer;
   const check = options.check ?? config.check ?? defaultCheck(root);
-  harnessArgv(writer, '', config);
-  harnessArgv(reviewer, '', config);
+  needProgram(writer, config);
+  needProgram(reviewer, config);
 
   const hasOrigin = git(['remote', 'get-url', 'origin'], root, { allowFail: true }).ok;
   if (hasOrigin) git(['fetch', '-q', 'origin'], root, { allowFail: true });
@@ -423,9 +518,12 @@ function create(options, state) {
     if (git(['status', '--porcelain'], root).out) {
       console.log('  Note: this new repository has files that are not in a commit. A task starts from the last commit, so it does not see them.');
     }
+  } else if (git(['status', '--porcelain'], root).out || git(['rev-list', '--count', `${baseRef(root)}..HEAD`], root, { allowFail: true }).out !== '0') {
+    console.log(`  Note: the task starts from ${baseRef(root)}. Your local commits and changes that are not there are not in the task.`);
   }
   const base = resolveBase().out;
   if (!base) fail('the repository has no commit to start from');
+  if (!check) console.log('  Note: no check command. The review is the only check. Give one with: --check "<command>"');
 
   const dir = config.dir ?? 'tasks';
   const taken = (name) =>
@@ -445,6 +543,7 @@ function create(options, state) {
   // The first commit puts the branch ahead of the base, so a new task never looks merged.
   commitAll(task.tree, `${slug}: start`);
   console.log(`Task ${slug}\n  Worktree: ${task.tree}`);
+  runSetup(task);
   return task;
 }
 
@@ -457,7 +556,7 @@ function open(options, states) {
   const { slug } = found;
   if (driverAlive(root, slug)) fail(`a driver of ${slug} runs now. Wait for it, or see: flow status`);
   const config = readConfig(root);
-  for (const name of [options.harness, options.reviewer]) if (name) harnessArgv(name, '', config);
+  for (const name of [options.harness, options.reviewer]) if (name) needProgram(name, config);
 
   const relFile = path.join(config.dir ?? 'tasks', `${slug}.md`);
   const file = path.join(found.tree, relFile);
@@ -493,6 +592,7 @@ function stopper(task) {
     fs.writeFileSync(task.taskFile, setSection(fs.readFileSync(task.taskFile, 'utf8'), 'Result', `${state.toUpperCase()}: ${why}`));
     commitAll(task.tree, `${task.slug}: ${state}`);
     fs.rmSync(task.pidFile, { force: true });
+    record(task.logDir, { state });
     console.log(`\n${state.toUpperCase()}  ${task.slug}\n  ${why}\n  Nothing was pushed. Read ${task.taskFile}`);
     process.exit(2);
   };
@@ -572,6 +672,13 @@ function build(task, options, approved) {
     `- Change: ${git(['diff', '--shortstat', `${base}...HEAD`], tree).out}`,
   ];
   if (approved) lines.unshift('- Design: the user approved the plan before the work. A fresh reader tested it (section "Goldfish").');
+  // The driver writes this line from the diff, with no model: an agent cannot leave a file out of it.
+  const look = git(['diff', '--name-status', `${base}...HEAD`], tree)
+    .out.split('\n')
+    .map((line) => line.split('\t'))
+    .filter(([, ...names]) => names.some((name) => name !== relFile && LOOK_FIRST.some((pattern) => pattern.test(name))))
+    .map(([kind, ...names]) => `${names.at(-1)}${kind === 'D' ? ' (deleted)' : ''}`);
+  if (look.length) lines.push(`- Look first: ${look.join(', ')}`);
   // Read it again: a task such as "flow map" can make the wiki.
   if (task.hasWiki()) {
     const pages = git(['diff', '--name-only', `${base}...HEAD`, '--', task.wikiDir], tree).out.split('\n').filter(Boolean);
@@ -581,6 +688,7 @@ function build(task, options, approved) {
   fs.writeFileSync(taskFile, setSection(fs.readFileSync(taskFile, 'utf8'), 'Result', lines.join('\n')));
   commitAll(tree, `${slug}: ready`);
   fs.rmSync(task.pidFile, { force: true });
+  record(logDir, { state: 'ready' });
 
   const body = `${getSection(fs.readFileSync(taskFile, 'utf8'), 'Summary')}\n\n${lines.join('\n')}\n\nTask file: ${relFile}`;
   const handover = `  Title: ${title}\n  Body:\n\n${body}\n`;
@@ -643,6 +751,7 @@ function design(options) {
   setState(taskFile, 'designed');
   commitAll(tree, `${slug}: goldfish test`);
   fs.rmSync(task.pidFile, { force: true });
+  record(logDir, { state: 'designed' });
   console.log(`\nDESIGNED  ${slug}
   A fresh reader left ${countItems(goldfish)} question(s) and finding(s). Read the section "Goldfish" of:
   ${taskFile}
@@ -694,8 +803,11 @@ function tasks(root) {
   return list;
 }
 
-function merged(root, branch) {
-  return git(['merge-base', '--is-ancestor', branch, baseRef(root)], root, { allowFail: true }).ok;
+// A squash merge leaves no commit of the branch in the default branch, but it leaves the task file there.
+function merged(root, task) {
+  const base = baseRef(root);
+  if (git(['merge-base', '--is-ancestor', task.branch, base], root, { allowFail: true }).ok) return true;
+  return git(['cat-file', '-e', `${base}:${readConfig(root).dir ?? 'tasks'}/${task.slug}.md`], root, { allowFail: true }).ok;
 }
 
 function driverAlive(root, slug) {
@@ -719,7 +831,7 @@ function status() {
   for (const task of list) {
     const alive = driverAlive(root, task.slug);
     let state = task.state;
-    if (merged(root, task.branch)) state = 'merged';
+    if (merged(root, task)) state = 'merged';
     else if (['building', 'reviewing'].includes(state) && !alive) state = 'stopped';
     const approved = fs.existsSync(path.join(commonDir(root), 'flow', task.slug, 'approved'));
     const again = approved ? `. Try again: flow build ${task.slug}` : '';
@@ -743,7 +855,7 @@ function clean(options) {
   let count = 0;
   for (const task of tasks(root)) {
     if (only && task.slug !== only) continue;
-    const done = merged(root, task.branch);
+    const done = merged(root, task);
     const forced = Boolean(options.force && only);
     if (!done && !forced) {
       if (only) console.log(`${task.slug} is not merged. Add --force to remove it.`);
@@ -768,29 +880,40 @@ const HELP = `flow: one task = one branch = one pull request
   flow design "<what you want>"   large work: you and an agent write the design, a fresh agent tests it
   flow design <task>              continue a design: answer the questions of the fresh agent
   flow build <task>               you approve the design, and the same steps as start run
-  flow map                        old code base, first time: write its map into the wiki
+  flow map                        old code base, first time: write its map into the wiki (experimental)
   flow status                     the tasks and their states
   flow clean [<task> --force]     remove the worktrees of merged tasks
+  flow --version                  the version of flow and of Node
 
 Options of start, design, build, and map:
-  --harness <name>    the agent that writes (default: claude). Known: ${Object.keys(HARNESSES).join(', ')}
+  --harness <name>    the agent that writes (default: claude). Known: ${Object.keys(HARNESSES).join(', ')}, and each name in .flow.json
   --reviewer <name>   the agent that reviews and that tests a design (default: the writer harness)
   --check "<cmd>"     the command that must pass (default: npm test when package.json has a test script)
   --minutes <n>       the time limit of one agent run (default: 30)
   --no-push           keep the branch local
 
-A file .flow.json in the repository can set: harness, reviewer, check, minutes, dir, wiki, harnesses.
+A file .flow.json in the repository can set: harness, reviewer, check, setup, minutes, dir, wiki, harnesses.
 Exit codes: 0 done, 1 an error or a failed push, 2 blocked, failed, or a design with no plan.`;
 
 const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
 if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
-  const options = parseArgs(rest);
-  if (command === 'start') start(options);
-  else if (command === 'design') design(options);
-  else if (command === 'build') buildCommand(options);
-  else if (command === 'map') start({ ...options, _: [mapAsk(readConfig(mainRoot(process.cwd())).wiki ?? 'wiki')] });
-  else if (command === 'status') status();
-  else if (command === 'clean') clean(options);
-  else console.log(HELP);
+  if (command === '--version') console.log(`flow ${VERSION} (node ${process.version})`);
+  else if (command === undefined || ['help', '-h', '--help'].includes(command)) console.log(HELP);
+  else if (!COMMANDS[command]) fail(`unknown command "${command}". See: flow --help`);
+  else {
+    let options;
+    try {
+      options = parseArgs(rest, COMMANDS[command]);
+    } catch (error) {
+      fail(`flow ${command}: ${error.message} See: flow --help`);
+    }
+    if (options.help) console.log(HELP);
+    else if (command === 'start') start(options);
+    else if (command === 'design') design(options);
+    else if (command === 'build') buildCommand(options);
+    else if (command === 'map') start({ ...options, _: [mapAsk(readConfig(mainRoot(process.cwd())).wiki ?? 'wiki')] });
+    else if (command === 'status') status();
+    else clean(options);
+  }
 }

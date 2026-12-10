@@ -62,6 +62,7 @@
               node --version
               node --test tests/flow.test.mjs
               ${self.packages.${pkgs.system}.default}/bin/flow | grep -q 'one task = one branch = one pull request'
+              ${self.packages.${pkgs.system}.default}/bin/flow --version | grep -q '^flow [0-9]'
               touch $out
             '';
       });
