@@ -1,0 +1,18 @@
+{
+  "name": "balaur",
+  "owner": {
+    "name": "Radu Alexandru"
+  },
+  "metadata": {
+    "description": "balaur: an engineering workflow plugin for Claude Code.",
+    "version": "0.7.0"
+  },
+  "plugins": [
+    {
+      "name": "balaur",
+      "description": "Ticket workspace (local tickets that link to any tracker; no external tool calls) with review gates, plain ticket documents, ticket worktrees and session titles, a ticket board skill, and a repository wiki.",
+      "version": "0.7.0",
+      "source": "./plugins/balaur"
+    }
+  ]
+}

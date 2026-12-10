@@ -1,0 +1,164 @@
+---
+name: wiki
+description: Engineering wiki of the current repository (the tracked folder wiki/), shared by all agent sessions of the repository. Use it to look up past findings, gotchas, decisions, and how parts of your code connect, and to record new durable knowledge. Use when asked to "check the wiki", "remember this in the wiki", "add to wiki", "what do we know about X", "lint the wiki", or when you start non-trivial work in an area the wiki index covers.
+---
+
+# 📚 Repository wiki
+
+> When your context has no `End of Balaur context.` line, or a `Balaur context part <i> of <n>` part is
+> missing or has a different id, run `node "<plugin>/scripts/balaur.mjs" context` first and follow its output. `<plugin>`
+> is two folders above the folder of this file. When the command fails, read
+> [balaur.md](../../context/balaur.md) (the `balaur` rule), and [style.md](../../context/style.md) (the `style` rule) unless `policy.styleRules` is `false`.
+
+The wiki is the tracked folder `wiki/` of the repository. Get its path with
+`balaur.mjs where` (see the `balaur` rule). This skill calls that folder `<wiki>`. A session reads and writes the wiki of
+its own checkout: the main checkout, or a ticket worktree. It is the shared memory layer between sessions.
+
+The wiki is a part of the repository, so it has the visibility of the repository. Keep the repository private when the wiki holds company knowledge.
+Use a public repository only when all tracked files and Git history contain public data.
+The wiki shares configuration through Git. It needs no separate distribution layer.
+
+```text
+<wiki>/
+  index.md        catalog: one line per page, grouped by area
+  log.md          append-only change log
+  balaur/         config/ (balaur config)
+  tooling/        MCP, build, and environment gotchas
+  <area>/         architecture, flows, and code knowledge (one folder for each product or codebase)
+  decisions/      decisions and their reasons
+  tickets/        <key>/ working folder of an open ticket (the `ticket` skill), <key>.md summary page of a closed ticket
+```
+
+A ticket folder in `tickets/` is working material, not a canonical page. The `ticket`
+skill owns it. It is tracked and goes to each clone. It can hold customer environment names and aggregated metrics. The
+canonical pages cannot.
+
+## 🧭 What belongs where
+
+| Knowledge | Put it in |
+|---|---|
+| One short fact that only one tool needs | Built-in memory (the Claude Code file memory) |
+| A topic, a gotcha with a cause, a decision, or how parts connect | This wiki |
+| Company engineering guidance | Nowhere. Use the company source (the company rules in `<wiki>/rules/` can name it). |
+| Repository conventions | Nowhere. Use the repository instructions and skills. |
+
+Never write these into the wiki:
+
+- Secrets, tokens, passwords, or connection strings.
+- Personal data about people, or customer data. Exception: a ticket folder can hold customer environment names and aggregated metrics.
+- Content that you copied from company guidance or from repository docs. Link to it instead.
+
+## 🔎 Query
+
+1. Read `index.md`.
+2. Open only the pages that match the task.
+3. Check the `sources` and `updated` fields of each page.
+4. Verify a claim against the code or tool before you rely on it.
+5. Tell the user which page you used.
+
+If a page is wrong, correct it in the same task (see Record).
+Classify each source before resolving it (see Lint). A path that exists does not
+verify the page text. Shared knowledge must remain useful without the ticket folder of a closed ticket; the Close commit removes it.
+
+## ✍️ Record
+
+Record knowledge when all of these are true:
+
+- You verified it in this task (code, command output, or tool result).
+- It will help a future task.
+- It is not obvious from the code, and no other source holds it.
+
+Steps:
+
+1. Search `index.md` for a page on the same topic.
+2. Update that page, or create one page per topic in the correct folder.
+3. Use a short kebab-case file name, for example `tooling/npm-feed-auth.md`.
+4. Add or update the page line in `index.md`: `- [<Title>](<folder>/<page>.md): <one-line summary>`.
+5. Append an entry to `log.md`.
+6. Commit the pages in the checkout of the session: `git add wiki`, then `git commit -m "<summary>"`. The record is a commit of the repository, not of a separate wiki. Push only when the user asks.
+7. Tell the user what you recorded, in one line per page.
+
+Page template:
+
+```markdown
+---
+title: <Title>
+updated: <YYYY-MM-DD>
+status: verified | needs-check | decided
+sources:
+  - <repo path:line, URL, command, or "investigation on YYYY-MM-DD">
+---
+# <Title>
+
+<One short paragraph that states the fact or answer.>
+
+- <Details, causes, and fixes as a list.>
+```
+
+Every canonical page starts with this frontmatter. `index.md` and `log.md` have only `title` and `type`.
+An absent `log.md` is allowed until it is created; do not invent entries just to satisfy lint.
+Ticket documents in `<wiki>/tickets/<key>/` use their own frontmatter schema (the `ticket` skill, "Frontmatter").
+Writing rules:
+
+- Follow the wiki page mode of the [`writing` skill](../writing/SKILL.md): STE, a full pass for AI patterns, no emoji, and no bold labels.
+- Keep a page short. Split it when it covers two topics.
+- Link to related pages with relative links.
+- Give facts, not a narrative of the investigation.
+- Replace outdated text. Do not keep old and new versions side by side.
+
+Log entry format (append at the bottom):
+
+```markdown
+## YYYY-MM-DD <create|update|delete|lint|close>: <summary>
+
+- <folder/page.md>
+```
+
+## 🧹 Lint
+
+When asked, run `node "<plugin>/scripts/balaur.mjs" lint [--wiki "<path>"] [--json]`.
+The command is read-only by default and checks tickets as well as canonical metadata.
+Ticket Resume also uses its read-only approval findings. Do not treat the
+ticket folders as canonical pages.
+Canonical checks cover `title`, `status`, `updated`, and `sources`, with special
+`title`/`type` checks for existing index/log files and age/`needs-check` warnings.
+CLI lint does not automate index membership, semantic contradictions, HTTP
+retrieval, or text truth; those remain manual editorial checks.
+
+Findings include `file`, `line` (number or `null`), `code`, `severity`, `message`,
+and a specific `remedy`. JSON has `version: 1`, `wikiPath`, `findings`, `repairs`,
+and `summary: { errors, warnings, repaired }`. Repair entries have `file`, `code`,
+and `log`. Errors exit 1; warnings alone exit 0. Invalid input does not hide valid files.
+
+Source classification:
+
+| Class | Handling |
+|---|---|
+| URL | Remote reference, not a local path. Local lint does not verify its text or reachability. |
+| Repository source | Resolve only when the base repository is known from the configured checkout identity; never guess. |
+| Moved path | Report the old path and a verified replacement when known; do not silently rewrite claims. |
+| Unknown format, command, historical investigation | Report unresolvable automatically and request manual verification. |
+
+File existence is not claim verification. After deterministic lint, review these
+editorial checks separately; do not claim that the CLI proves them:
+
+1. Find pages missing from `index.md`, and index lines without a page.
+2. Verify source claims against code/tools, and identify moved paths where evidence allows.
+3. Review `status: needs-check` and dates older than 90 days as signals, not proof of falsehood.
+4. Find contradictions between pages.
+5. Report findings. Ask before deleting or merging pages. After approved editorial fixes, append a `lint` entry to `log.md`.
+
+Only explicit `--fix` enables repair. Its sole allowlisted edit is a missing final
+newline in an unapproved `*.draft.md` with explicit `status: draft` metadata,
+preserving all other bytes and line-ending
+style. Protect the documents of each approval manifest.
+Report repairs and append `started` and `applied` rows with before/after hashes to
+the ticket's `repair-log.jsonl`; a second pass is
+unchanged. Never infer workflow/state, grant approval, edit approved content,
+auto-migrate headerless index/log metadata, delete pages, or publish.
+
+Balaur supports only `workflow: full-v4`. A ticket with another marker or no marker
+is an `invalid-input` finding. Validate revision evidence. Missing/stale evidence blocks the
+affected action, not read-only resume. See the ticket skill's Approval revisions.
+The shared `checkAction` API validates prerequisites; the CLI has lint only and
+never executes workflow actions.
