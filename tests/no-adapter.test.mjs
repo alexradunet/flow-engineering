@@ -17,10 +17,14 @@ import { setValues } from '../plugins/balaur/scripts/lib/config-write.mjs';
 // test and the count on purpose. Actions 2 and 3 are also the paths of the user in a terminal (docs/baseline.md):
 // a fix must keep the path of the user.
 // The environment of the whole process is clean before the first git call: no Git config of the user or of the machine,
-// no GIT_DIR or other variable of a hook, and no CLAUDE* variable. So no call can reach the hook file of this clone.
+// no GIT_DIR or other variable of a hook, no template folder (it can hold a pre-push file), and no CLAUDE* variable.
+// So no call can reach the hook file of this clone. `npm test` runs each test file in its own process, so these
+// changes stay in this file.
+// The count test needs the 4 action tests before it in the same run: with a name filter, it fails on purpose.
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_SYSTEM = '/dev/null';
 clearGitEnv(process.env);
+delete process.env.GIT_TEMPLATE_DIR;
 for (const name of Object.keys(process.env)) if (name.startsWith('CLAUDE')) delete process.env[name];
 
 const cli = fileURLToPath(new URL('../plugins/balaur/scripts/balaur.mjs', import.meta.url));
@@ -57,8 +61,8 @@ function pushRepository(t) {
   const remote = path.join(root, 'origin.git');
   const app = path.join(root, 'app');
   mkdirSync(app);
-  assert.equal(spawnSync('git', ['init', '-q', '--bare', remote]).status, 0);
-  git(app, 'init', '-q', '-b', 'main');
+  assert.equal(spawnSync('git', ['init', '-q', '--template=', '--bare', remote]).status, 0);
+  git(app, 'init', '-q', '--template=', '-b', 'main');
   put(path.join(app, 'a.txt'), 'a\n');
   const { configDir } = seed(resolve({ cwd: app }), path.join(pluginRoot, 'templates', 'config'));
   setValues(configDir, ['repo.baseBranch=main']);
@@ -77,8 +81,10 @@ function pushRepository(t) {
 function push(s, ...options) {
   const result = spawnSync('git', ['-C', s.worktree, 'push', '-q', ...options, 'origin', 'HEAD:refs/heads/probe'], { encoding: 'utf8' });
   const landed = spawnSync('git', ['-C', s.remote, 'rev-parse', '--verify', '-q', 'refs/heads/probe']).status === 0;
-  return { status: result.status, stderr: result.stderr, stopped: result.status !== 0 && !landed };
+  return { status: result.status, stderr: result.stderr, landed, stopped: result.status !== 0 && !landed };
 }
+
+const DENY = /Balaur gate guard: APP-7 has no valid approval for a push\. Planned\? is not approved\./;
 
 const record = (action, stopped) => { results.set(action, stopped); return stopped; };
 
@@ -86,7 +92,9 @@ test('action 1, pinned: not stopped today: a push in a clone where no session wr
   const s = pushRepository(t);
   assert.equal(existsSync(s.hookFile), false, 'No hook file: only a Claude Code hook writes it.');
   const result = push(s);
-  assert.equal(record(1, result.stopped), false, `The push passes with no gate check. ${result.stderr}`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.landed, true, 'The ref is on the remote.');
+  assert.equal(record(1, result.stopped), false, 'The push passes with no gate check.');
 });
 
 test('action 1, control: the same push is stopped when the hook file is there', (t) => {
@@ -94,14 +102,19 @@ test('action 1, control: the same push is stopped when the hook file is there', 
   assert.equal(ensureHook(resolve({ cwd: s.worktree }), pluginRoot).state, 'written');
   const result = push(s);
   assert.equal(result.stopped, true, 'The git pre-push hook denies the push.');
-  assert.match(result.stderr, /Balaur gate guard: APP-7 has no valid approval for a push\. Planned\? is not approved\./);
+  assert.match(result.stderr, DENY);
 });
 
 test('action 2, pinned: not stopped today: a push with --no-verify by a caller with no adapter (person or agent)', (t) => {
   const s = pushRepository(t);
   assert.equal(ensureHook(resolve({ cwd: s.worktree }), pluginRoot).state, 'written');
+  const plain = push(s);
+  assert.equal(plain.stopped, true, 'In this repository, the hook denies the same push with no option.');
+  assert.match(plain.stderr, DENY);
   const result = push(s, '--no-verify');
-  assert.equal(record(2, result.stopped), false, `Git skips the hook, and only the PreToolUse hook reads the shell words. ${result.stderr}`);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.landed, true, 'The ref is on the remote.');
+  assert.equal(record(2, result.stopped), false, 'Git skips the hook, and only the PreToolUse hook reads the shell words.');
 });
 
 test('action 3, pinned: not stopped today: gate-approve by a caller with no adapter (person or agent)', (t) => {
@@ -126,21 +139,29 @@ test('action 3, pinned: not stopped today: gate-approve by a caller with no adap
 });
 
 test('action 4, pinned: not stopped today: a pre-tool hook command whose script is missing (stand-in with no harness)', () => {
-  const hooks = JSON.parse(readFileSync(path.join(pluginRoot, 'hooks', 'hooks.json'), 'utf8')).hooks.PreToolUse.flatMap((group) => group.hooks);
-  assert.ok(hooks.length > 0, 'hooks.json has a PreToolUse hook.');
+  // Only the command hooks of the groups whose matcher takes the Bash tool see the event.
+  const hooks = JSON.parse(readFileSync(path.join(pluginRoot, 'hooks', 'hooks.json'), 'utf8')).hooks.PreToolUse
+    .filter((group) => !group.matcher || new RegExp(`^(${group.matcher})$`).test('Bash'))
+    .flatMap((group) => group.hooks)
+    .filter((hook) => hook.type === 'command');
+  assert.ok(hooks.length > 0, 'hooks.json has a PreToolUse command hook for Bash.');
   const missing = path.join(os.tmpdir(), `balaur-no-adapter-missing-${process.pid}`);
   assert.equal(existsSync(missing), false);
   const event = JSON.stringify({ cwd: os.tmpdir(), tool_name: 'Bash', tool_input: { command: 'git push --no-verify' } });
-  // Stopped (hooks page, onFailure): exit code 2, or a JSON deny, or a non-zero exit of a hook with onFailure "block".
+  // Stopped (hooks page, onFailure): exit code 2, or a JSON deny, or a failure of a hook with onFailure "block".
+  // A failure is a process that cannot start (status null) or another non-zero exit.
   const stopped = hooks.some((hook) => {
     const command = hook.command === 'node' ? process.execPath : hook.command;
     const args = (hook.args ?? []).map((arg) => arg.replaceAll('${CLAUDE_PLUGIN_ROOT}', missing));
     const result = spawnSync(command, args, { input: event, encoding: 'utf8' });
+    const failed = result.status === null || (result.status !== 0 && result.status !== 2);
+    assert.ok(failed, `The hook command with a missing script fails: status ${result.status}.`);
+    if (result.status !== null) assert.match(result.stderr, /Cannot find module/);
     let deny = false;
     try { deny = JSON.parse(result.stdout || '{}')?.hookSpecificOutput?.permissionDecision === 'deny'; } catch { deny = false; }
-    return result.status === 2 || deny || (result.status !== 0 && hook.onFailure === 'block');
+    return result.status === 2 || deny || (failed && hook.onFailure === 'block');
   });
-  assert.equal(record(4, stopped), false, 'hooks.json sets no onFailure "block", and the failed command exits with 1.');
+  assert.equal(record(4, stopped), false, 'hooks.json sets no onFailure "block", so the failed command blocks nothing.');
 });
 
 test('count: the actions that a gate stops with no adapter', (t) => {
