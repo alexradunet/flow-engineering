@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "gate": "Shippable?",
+  "documents": [
+    {
+      "path": "review.md",
+      "sha256": "cc91f5da1a50b173a382c6c179297ed7d7ecd508e419674465417706d583cabc"
+    },
+    {
+      "path": "proof.md",
+      "sha256": "a2fd0a74021a42385c9fd6f51f4e659ebbf56d2e989802f7d6015373077d35a2"
+    },
+    {
+      "path": "evidence/code-review-001.md",
+      "sha256": "490c48a92de1c5b6c7af92e402d430bdb544a9bf74ae4ddfc4661ed8fa3ea734"
+    }
+  ],
+  "code": {
+    "head": "d5f48f4ff84e94a0e1a2c66bd040fcc1c850084a",
+    "base": "e357ed747c18a538e0f91f5460e1c56ce093c096",
+    "patchId": "7e0b2fac7db05a00a573b771f71eb5d199a38da0",
+    "branch": "users/alex/L-1-gates-without-claude-hook-test",
+    "baseBranch": "main"
+  }
+}

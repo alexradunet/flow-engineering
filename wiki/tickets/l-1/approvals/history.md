@@ -12,3 +12,14 @@
 - Answer of the user:
 
 > 🟢 GO: approve and start the next step
+
+## 2026-12-10 Shippable? approved
+
+- Manifest: approvals/shippable-001.json sha256 7d28089e40e7d32f444886c4847d51af6e2065e9c20ad31f74d2c29651791db9
+- Document: review.md sha256 cc91f5da1a50b173a382c6c179297ed7d7ecd508e419674465417706d583cabc
+- Document: proof.md sha256 a2fd0a74021a42385c9fd6f51f4e659ebbf56d2e989802f7d6015373077d35a2
+- Document: evidence/code-review-001.md sha256 490c48a92de1c5b6c7af92e402d430bdb544a9bf74ae4ddfc4661ed8fa3ea734
+- Method: form
+- Answer of the user:
+
+> 🟢 GO: approve and start the next step

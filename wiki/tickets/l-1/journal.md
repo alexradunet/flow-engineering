@@ -46,3 +46,23 @@ Commit `b549ace`: `tests/no-adapter.test.mjs` (new), `package.json` (the file at
 ## 2026-12-10 step 3 done: record the count
 
 `docs/baseline.md`: rows 102, 104, and 124 name their action of the test; one new row for the summary and action 4. `docs/research/register.md`: E-045 and E-017 `Decision` fields name ticket L-1 and the count; the E-017 deferral stays. `tests/writing.test.mjs`: 5 pass.
+
+## 2026-12-10 check: adversarial review 001
+
+Blind reviewer, head `30d0d27`, patch-id `2ea71388...`. 0 blockers, 1 major, 5 minor. Fixed 5 and the major in `fe8dd22` (baseline row repaired; landed refs, a deny in action 2, a stricter action 4, `GIT_TEMPLATE_DIR`). Rejected 1 suggestion (a cell-count test of the baseline): out of scope. `npm test` 374 pass after the fixes. [evidence/code-review-001.md](evidence/code-review-001.md).
+
+## 2026-12-10 problem: the sandbox refuses 2 proof runs
+
+Cause: the worktree isolation of the session refuses a command that sets `GIT_CONFIG_GLOBAL` or `GIT_DIR`. Fix: the user ran a script in a terminal; both runs passed and the hook hash stayed the same.
+
+## 2026-12-10 step 2 verified: add the test file
+
+Proof check 1 and check 2 verified ([proof.md](proof.md)).
+
+## 2026-12-10 step 3 verified: record the count
+
+The register rows and the baseline rows name the count; `tests/writing.test.mjs` passes; the baseline table has 3 cells in each row.
+
+## 2026-12-10 check: cold read of review.md
+
+Findings: unlinked terms (scope.md, the run files, the hooks page), the severity "medium" against "MAJOR" in the report, a wrong row count, the baseline "Checked on" row not updated, no hash check for run 3, the 30 s timeout against the 600 s default, no Node version. Changed: links and the `changeName: none` source in `review.md`, severity "high", the row count, the stand-in meaning, a Not checked line for run 3; the baseline "Checked on" row and the 30 s note (commit after `fe8dd22`); the Node version in the proof runs.
