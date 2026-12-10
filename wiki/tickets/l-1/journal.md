@@ -1,0 +1,32 @@
+---
+type: journal
+ticket: L-1
+updated: 2026-12-10
+---
+# Journal L-1
+
+## 2026-12-10 log: start the ticket
+
+Session: main session of L-1. Worktree: `/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test`, branch `users/alex/L-1-gates-without-claude-hook-test`. Baseline: `main` at `ee04cda2d6ebd830eb0f36d820bb5279587ddd97`. Reason: new ticket, no ticket branch existed, so `balaur.mjs worktree --create` made one from `repo.baseBranch`. Request: [evidence/2026-12-10-request.md](evidence/2026-12-10-request.md). Next: research.
+
+## 2026-12-10 log: research
+
+Read the run 2026-12-10 (P4), the register rows E-017, E-044, and E-045, `docs/baseline.md`, and the guard code. Code read: [evidence/2026-12-10-code-read.md](evidence/2026-12-10-code-read.md). No colleague to contact: the user owns the repository.
+
+## 2026-12-10 decision: scope
+
+Problem: no test checks the `scope.md` rule "No gate depends on an adapter". In: `tests/no-adapter.test.mjs`, the 4 actions in a temporary repository, the count, and the baseline and register updates. Out: gap fixes (own tickets), other harnesses, paid evals. Done when: `npm test` passes, the output gives each action and the count, and the hook file of this clone does not change.
+
+Answers: measure only; pin the current result; action 4 by `hooks.json` and the exit code of a hook command with a missing script; scope correct. Rejected: measure and fix (too large, P4 asks for separate tickets), todo tests (easy to miss), failing tests (block each push).
+
+## 2026-12-10 log: investigate and plan
+
+Baseline probe (scratch script, not committed): 0 of 4 actions stopped, the control push was denied, and the hook file of this clone kept its hash ([evidence/2026-12-10-baseline-1.md](evidence/2026-12-10-baseline-1.md)). First probe of action 3 had no `--hash` and stopped on "no recorded review digest"; the rerun with the manifest hash recorded the approval. Wrote `plan.md`. `gate-open --dry-run` named only the missing plan review.
+
+## 2026-12-10 check: cold read of story.md and plan.md
+
+Findings: `story.md` said that no run checked the gaps (stale after the baseline); an open Decision in `story.md` that the Answers already closed; `proof.md` with no writer; no link to run 2026-12-10-2; setup size "30 lines" (it is about 60); the claim that a failing test blocks a push; action 4 wording ("does not start") did not match the stand-in; the timeout case and the version bump not named; the `Stops` term did not cover action 4; 2 line numbers drifted in the code read; an implementer had to guess the fixtures, the push helper, the plugin folder, the action 4 command, the count mechanism, and the environment. Changed: rewrote the story summary and Facts, added Out lines (timeout, version bump), added **Details** to the plan, a risk for action 4 in the adapter, Step 1 outcome rule, Step 3 targets (E-045 and E-017), corrected the map Terms and line numbers. Not changed: the reader's note that `AGENTS.md` still asks to stay native to Claude Code: that is the platform direction, not this ticket.
+
+## 2026-12-10 check: plan review 001
+
+Mode: attacker, 1 round. 2 blockers, 4 concerns, 3 nits. Both blockers resolved in `plan.md`: the stop rule of action 4 reads `onFailure: "block"`, and the clean Git environment covers the whole test process. Concerns: Preserve line and risk for the path of the user in a terminal, existing baseline rows linked, E-017 deferral kept, the `hooks.json`-only option rejected. Nits applied: "repository or wiki", the linked work tree layout, Check 1 runs the file alone. No round 2: no blocker is open. [evidence/plan-review-001.md](evidence/plan-review-001.md).
