@@ -50,3 +50,23 @@ Claude Code changelog: no entry after 2.1.341 (2026-12-09). The hooks page names
 ## 2026-12-10 step 6 done: baseline, docs, register, version
 
 `docs/baseline.md` (changelog, version 0.8.0, a "Why not native" row, and rows 104, 106, and 125), `README.md`, `docs/config.md`, `docs/research/register.md` (E-045), and `.claude-plugin/marketplace.json` (0.8.0 in both places). `npm test`: 376 of 376 pass, and the log prints `stopped with no adapter: 1 of 4`. `nix flake check -L`: all checks passed. The hook file of this clone has the hash `2c6c808c878a…` before and after both runs.
+
+## 2026-12-10 check: adversarial review 001
+
+Reviewer `sonnet`, blind, head 5dc44c5: 0 blockers, 3 concerns, 2 nits ([code-review-001](evidence/code-review-001.md)). Fixed in 72eab18: `GIT_TEMPLATE_DIR` in the hook tests, and the installed plugin in setup Step 7. The evals were the next step. `npm test`: 376 of 376 pass.
+
+## 2026-12-10 problem: the first eval runs loaded the managed plugin
+
+Cause: the managed settings of the machine enable `balaur@balaur` from the Nix store (0.7.0), and `--plugin-dir` does not replace it (baseline cut 8). A probe showed `/nix/store/.../plugins/balaur` 0.7.0. Fix: a bwrap view with a managed-settings.json that names the worktree, as for 0.7.0. A probe showed the worktree plugin 0.8.0. The runs in the view pass 4 of 4 (0.26 USD). Total eval cost 0.51 USD and 3 probes. Recorded in `docs/evaluation.md` (commit 4505ce6).
+
+## 2026-12-10 log: Evidence Testing
+
+Local run on 4505ce6: 3 of 3 checks verified ([proof](proof.md)). The hook file of this clone kept its hash.
+
+## 2026-12-10 check: cold read of review.md
+
+The paraphrase matches. Changed: the commit of each test run, `nix flake check` again on 4505ce6 (pass), the rebase rule, Decision 1 for the 2 commits after the reviewed head, the truncated diffs of the reviewer in Not checked, a short meaning of the bwrap view, and links to the docs, the baseline evidence, and the wiki page.
+
+## 2026-12-10 decision: Shippable? approved
+
+Form answer GO on manifest `approvals/shippable-001.json` (sha256 c0b3484465d8), head 4505ce6, patch-id afc9cf0097a9. GO also approves the push to `main` (with the local main commit 2f3ff29). Decision 1: accept 72eab18 and 4505ce6 with no second blind review.
