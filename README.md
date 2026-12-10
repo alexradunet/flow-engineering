@@ -17,9 +17,9 @@ flowchart LR
   wiki["repo/wiki<br/>config, rules, knowledge<br/>tickets/KEY: open tickets"] --> host
 ```
 
-## 🌊 Flow: the short path
+## 🌊 Flow: one tool for agent work
 
-For a small task, use [Flow](docs/flow.md): one script with 3 commands. One agent builds, the driver runs your tests, a second agent reviews, and you merge one pull request.
+[Flow](docs/flow.md) is one script for small and large work, in a new project or in an old code base. For small work, one agent builds, the driver runs your tests, a fresh agent reviews, and you merge one pull request. For large work, you design with an agent first, and a fresh agent tests the design before the build.
 
 ## 🚀 Start
 

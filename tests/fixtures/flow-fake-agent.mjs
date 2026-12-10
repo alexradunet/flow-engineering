@@ -16,7 +16,21 @@ if (!taskFile) {
 const read = () => fs.readFileSync(taskFile, 'utf8');
 const fill = (name, body) => fs.writeFileSync(taskFile, read().replace(`## ${name}\n`, `## ${name}\n\n${body}\n`));
 
-if (prompt.startsWith('You review one change')) {
+if (prompt.startsWith('You and the user design')) {
+  // The design session. In a test, nobody types: the stand-in writes the design at once.
+  if (mode === 'no-plan') process.exit(0);
+  fill('Plan', '**Problem:** no greeting exists.\n**Technical plan:** add hello.txt.\n**Alternatives:** none.\n**Files:** hello.txt (new).');
+  fill('Done when', '- The check passes.');
+  fs.writeFileSync('sneaked.txt', 'a design session must not write code\n');
+} else if (prompt.startsWith('You and the user continue the design')) {
+  fs.writeFileSync(taskFile, read().replace('**Alternatives:** none.', '**Alternatives:** a longer greeting, rejected: not asked for.'));
+} else if (prompt.startsWith('You are a new reader')) {
+  if (mode === 'no-goldfish') process.exit(0);
+  fill('Goldfish', '**Explain:** the change adds a greeting file.\n**Questions:**\n- Which word is the greeting?\n**Critic:**\n- The plan names no test.');
+} else if (prompt.includes('The user approved the sections')) {
+  fill('Summary', 'Built hello.txt as the plan says.');
+  fs.writeFileSync('hello.txt', 'hello\n');
+} else if (prompt.startsWith('You review one change')) {
   if (mode === 'no-review') process.exit(0);
   if (mode === 'finding' || mode === 'reviewer-edits') fill('Review', '- hello.txt:1 the greeting has no name');
   else fill('Review', 'No findings.');

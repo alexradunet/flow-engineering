@@ -1,29 +1,38 @@
 #!/usr/bin/env node
 // flow: one task = one branch = one pull request.
 //
-//   flow start "<what you want>"   an agent builds it, the check runs, a second agent reviews it
-//   flow status                    the tasks and their states
-//   flow clean                     remove the worktrees of merged tasks
+//   flow start "<what you want>"    small work: an agent builds it, the check runs, a second agent reviews it
+//   flow design "<what you want>"   large work: you and an agent write the design, a fresh agent tests it
+//   flow build <task>               you approve the design, and the same steps as start run
+//   flow map                        old code base, first time: write its map into the wiki
+//   flow status                     the tasks and their states
+//   flow clean                      remove the worktrees of merged tasks
 //
-// The driver holds the order of the steps, the caps, and each git command. An agent only edits files.
-// State is one Markdown file for each task (tasks/<slug>.md), in the branch of the task.
-// The only human gate is the merge of the pull request. See docs/flow.md.
+// The files are the elephant: the task file and the wiki remember. Each agent is a goldfish: it starts fresh
+// and knows only what the files say. The driver holds the order of the steps, the caps, and each git command.
+// The merge of the pull request is the last human gate. See docs/flow.md.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// How to start each harness for one headless run. `{prompt}` is the place of the prompt.
-// `claude` and `pi` were run with this tool. `codex` and `opencode` come from their documentation only.
+// How to start each harness. `run` is one headless run, `chat` is a session with the user. `{prompt}` is the
+// place of the prompt. `claude` and `pi` were run with this tool. `codex` and `opencode` come from their
+// documentation only.
 export const HARNESSES = {
-  claude: ['claude', '-p', '{prompt}', '--permission-mode', 'auto'],
-  pi: ['pi', '-p', '--approve', '{prompt}'],
-  codex: ['codex', 'exec', '--sandbox', 'workspace-write', '{prompt}'],
-  opencode: ['opencode', 'run', '{prompt}'],
+  claude: { run: ['claude', '-p', '{prompt}', '--permission-mode', 'auto'], chat: ['claude', '{prompt}'] },
+  pi: { run: ['pi', '-p', '--approve', '{prompt}'], chat: ['pi', '--approve', '{prompt}'] },
+  codex: { run: ['codex', 'exec', '--sandbox', 'workspace-write', '{prompt}'], chat: ['codex', '{prompt}'] },
+  opencode: { run: ['opencode', 'run', '{prompt}'], chat: ['opencode', '--prompt', '{prompt}'] },
 };
 
-const SECTIONS = ['Ask', 'Plan', 'Done when', 'Summary', 'Review', 'Result'];
+const SECTIONS = ['Ask', 'Plan', 'Done when', 'Goldfish', 'Summary', 'Review', 'Result'];
+
+const MAP_ASK = `Map this code base for later agents. Change no code.
+For each top-level folder that holds code, at most 12 folders, write the page wiki/map/<folder>.md with at most 40 lines: what the folder does, its main files, how it connects to the other folders, and how to test it.
+Write each fact from the code that you read. Write "not verified" where you are not sure. Do not guess.
+Create wiki/index.md when it does not exist, and add one line for each page.`;
 
 function fail(message) {
   console.error(`flow: ${message}`);
@@ -108,7 +117,7 @@ export function titleOf(ask) {
   return first.length > 72 ? `${first.slice(0, 69).trimEnd()}...` : first;
 }
 
-// A section runs from its "## <name>" line to the next line that is one of the 6 section headings.
+// A section runs from its "## <name>" line to the next line that is one of the section headings.
 function sectionRange(lines, name) {
   const start = lines.indexOf(`## ${name}`);
   if (start < 0) return null;
@@ -128,8 +137,9 @@ export function setSection(text, name, body) {
   const lines = text.trimEnd().split('\n');
   const range = sectionRange(lines, name);
   if (!range) return `${lines.join('\n')}\n\n## ${name}\n\n${body.trim()}\n`;
+  const filled = body.trim() ? ['', body.trim()] : [];
   const tail = range[1] < lines.length ? [''] : [];
-  lines.splice(range[0] + 1, range[1] - range[0] - 1, '', body.trim(), ...tail);
+  lines.splice(range[0] + 1, range[1] - range[0] - 1, ...filled, ...tail);
   return `${lines.join('\n')}\n`;
 }
 
@@ -142,13 +152,18 @@ function getField(text, name) {
   return match ? match[1].trim() : '';
 }
 
-function taskText({ ask, branch, writer, reviewer, check }) {
+function countItems(text) {
+  return (text.match(/^(?:[-*]|\d+\.)\s+/gm) ?? []).length;
+}
+
+function taskText({ ask, state, branch, base, writer, reviewer, check }) {
   // A line of the ask that looks like a section heading must not end a section.
   const safeAsk = ask.trim().replace(/^## /gm, '\\## ');
   return `# ${titleOf(ask)}
 
-- State: building
+- State: ${state}
 - Branch: ${branch}
+- Base: ${base}
 - Writer: ${writer}
 - Reviewer: ${reviewer}
 - Check: ${check || 'none'}
@@ -161,6 +176,8 @@ ${safeAsk}
 
 ## Done when
 
+## Goldfish
+
 ## Summary
 
 ## Review
@@ -170,24 +187,33 @@ ${safeAsk}
 }
 
 function prompts({ taskFile, check, base, wiki }) {
-  // The wiki is the memory between tasks. A lesson reaches it only through the pull request, so the user curates it.
-  const readWiki = wiki ? `\nBefore the plan, read ${wiki}/index.md and each page of ${wiki} that matches the task.` : '';
-  const writeWiki = wiki
-    ? `\n6. When this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, and add its line to ${wiki}/index.md. When there is no such fact, change nothing in ${wiki}.`
-    : '';
   const checkLine = check
     ? `Run the check command \`${check}\`. Correct the work until the command passes.`
     : 'No check command exists. Run what you can to show that the work is correct.';
   const rules = 'Rules: change files only in this folder. Do not run git commit and do not run git push: a driver program does that.';
+  const blocked = 'write the reason in "Summary", with the first word BLOCKED, and stop.';
+  // The wiki is the memory between tasks. A lesson reaches it only through the pull request, so the user curates it.
+  const readWiki = wiki ? `\nFirst read ${wiki}/index.md and each page of ${wiki} that matches the task.` : '';
+  const lesson = wiki
+    ? `\nLast, when this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, and add its line to ${wiki}/index.md. When there is no such fact, change nothing in ${wiki}.`
+    : '';
+  const noCode = `Rules: change only the file ${taskFile}. Do not write code. Do not run git commit.`;
   return {
     writer: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.${readWiki}
 1. Write the section "Plan" of that file: at most 10 lines.
 2. Write the section "Done when": the checks that show the task is done.
 3. Do the work. Keep the change as small as the task permits.
 4. ${checkLine}
-5. Write the section "Summary": at most 5 lines on what changed and why.${writeWiki}
+5. Write the section "Summary": at most 5 lines on what changed and why.${lesson}
 ${rules}
-If you cannot do the task, or a check cannot pass, do not change the check. Write the reason in "Summary", with the first word BLOCKED, and stop.`,
+If you cannot do the task, or a check cannot pass, do not change the check: ${blocked}`,
+    builder: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.${readWiki}
+The user approved the sections "Plan" and "Done when". Follow the plan exactly. Do not change these 2 sections.
+1. Do the work that the plan names, file by file.
+2. ${checkLine}
+3. Write the section "Summary": at most 5 lines on what changed and why.${lesson}
+${rules}
+If the plan cannot work, or a check cannot pass, do not change the plan and do not change the check: ${blocked}`,
     fix: (output) => `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.
 The check command \`${check}\` failed after the work. This is the end of its output:
 
@@ -195,11 +221,11 @@ ${output}
 
 Correct the work until the check passes. Do not change the check to make it pass. Update "Summary" in ${taskFile} when it is not correct any more.
 ${rules}
-If the check cannot pass, write the reason in "Summary", with the first word BLOCKED, and stop.`,
+If the check cannot pass, ${blocked}`,
     reviewer: `You review one change. A different agent wrote it, and you see it for the first time.
 1. Read the file ${taskFile}: the sections "Ask", "Plan", and "Done when".
 2. Read the change: run \`git diff ${base}...HEAD\`.
-3. Look for defects: wrong behavior, a part of the Ask that is missing, a test that is missing or wrong, and a risk for the person who merges.
+3. Look for defects: wrong behavior, a part of the Ask or of the Plan that is missing, a test that is missing or wrong, and a risk for the person who merges.
 4. Write each defect as one list item that starts with "- " in the section "Review" of ${taskFile}, with the file and the line. Write only what you can show in the code.
 5. When you find no defect, write "No findings." in that section.
 Rules: change only the section "Review" of ${taskFile}. Change no other file. Do not correct a defect. Do not run git commit.`,
@@ -208,13 +234,37 @@ For each finding: correct the code, or reject the finding with one reason.
 Under each finding, add one line: "Fixed: <what you did>" or "Rejected: <reason>".
 ${checkLine}
 ${rules}
-If the check cannot pass, write the reason in "Summary", with the first word BLOCKED, and stop.`,
+If the check cannot pass, ${blocked}`,
+    // The elephant: a session with the user that holds the context and writes the design. It writes no code.
+    elephant: `You and the user design one change together. Read the file ${taskFile}: the section "Ask" is what the user wants.${readWiki}
+Read the code that the Ask touches. For a new project there is none.
+1. Interview the user. Ask one question at a time, until you know the problem and its limits.
+2. Challenge the idea. Say where it is weak, and name a simpler way when you see one. Do not agree to be polite.
+3. Propose the design yourself, in prose. Change it with the user until the user agrees.
+4. Then write the section "Plan" of ${taskFile}, one part at a time, with these 4 bold labels: **Problem**, **Technical plan**, **Alternatives** (what you rejected, and why), and **Files** (each file to add or change, with the reason).
+5. Write the section "Done when": the checks that show the work is done. Prefer a command that a program can run.
+6. Tell the user to end this session. A program then gives the design to a fresh reader with no memory of this talk.
+${noCode}`,
+    elephantAgain: `You and the user continue the design of one change. Read the file ${taskFile}.${readWiki}
+A fresh reader with no memory of the first talk wrote the section "Goldfish": what it understood, its questions, and its critic findings.
+1. Go through each question and each finding with the user, one at a time.
+2. Put each answer into the section "Plan" or "Done when", so that the next fresh reader does not ask again. Reject a finding with one reason, in the part **Alternatives**.
+3. Tell the user to end this session when each item has an answer.
+${noCode}`,
+    // The goldfish: a fresh reader with no memory. What it cannot learn from the document is missing from the document.
+    goldfish: `You are a new reader. You have no memory of how this design was made. Read only the file ${taskFile} (the sections "Ask", "Plan", and "Done when") and the files that it names.
+Write the section "Goldfish" of ${taskFile} with these 3 parts:
+**Explain:** at most 5 lines on what will be built, from the document alone.
+**Questions:** each question that an implementer must have an answer to and that the document does not answer, as list items that start with "- ". Write "None." when there is none.
+**Critic:** as an expert technical reviewer, each defect of the design (a wrong assumption, a missing case, a simpler way, a risk), the most important first, at most 7 list items that start with "- ". Write "None." when there is none.
+Rules: change only the section "Goldfish" of ${taskFile}. Change no other file. Do not write code. Do not run git commit.`,
   };
 }
 
-function harnessArgv(name, prompt, config) {
-  const template = config.harnesses?.[name] ?? HARNESSES[name];
-  if (!template) fail(`unknown harness "${name}". Known: ${Object.keys({ ...HARNESSES, ...config.harnesses }).join(', ')}`);
+function harnessArgv(name, prompt, config, form = 'run') {
+  const entry = config.harnesses?.[name] ?? HARNESSES[name];
+  if (!entry) fail(`unknown harness "${name}". Known: ${Object.keys({ ...HARNESSES, ...config.harnesses }).join(', ')}`);
+  const template = Array.isArray(entry) ? entry : entry[form] ?? entry.run;
   // A function as the replacement keeps each "$" of the prompt as it is.
   return template.map((part) => part.replace('{prompt}', () => prompt));
 }
@@ -241,6 +291,13 @@ function runAgent({ role, harness, prompt, cwd, logDir, minutes, config }) {
   return { ok: true, log };
 }
 
+// A session with the user, in this terminal. It ends when the user ends it.
+function runChat({ harness, prompt, cwd, config }) {
+  const [command, ...args] = harnessArgv(harness, prompt, config, 'chat');
+  const result = spawnSync(command, args, { cwd, env: cleanEnv(), stdio: 'inherit' });
+  return result.error ? `the session did not start: ${result.error.message}` : '';
+}
+
 // All work is in a commit before this runs, so the driver can remove what the check wrote.
 function runCheck(check, cwd, logDir) {
   if (!check) return { ran: false, ok: true, tail: 'No check command.' };
@@ -263,16 +320,18 @@ function commitAll(cwd, message) {
   return true;
 }
 
-// A reviewer can change only the section "Review". The driver puts the worktree back to the commit before the
-// review, also when the reviewer made a commit, and keeps only that section.
-function undoReviewer(cwd, relFile, head, before) {
+// An agent that only reads (a reviewer, a goldfish, a design session) can change only the named sections of the
+// task file. The driver puts the worktree back to the commit before the run, also when the agent made a commit.
+function keepSections(cwd, relFile, head, before, names) {
   const file = path.join(cwd, relFile);
-  const review = fs.existsSync(file) ? getSection(fs.readFileSync(file, 'utf8'), 'Review') : '';
+  const now = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const dirty = git(['status', '--porcelain'], cwd).raw.split('\n').filter(Boolean).map((line) => line.slice(3));
   const other = dirty.filter((name) => name !== relFile).length + (git(['rev-parse', 'HEAD'], cwd).out === head ? 0 : 1);
   git(['reset', '-q', '--hard', head], cwd);
   git(['clean', '-qfd'], cwd);
-  fs.writeFileSync(file, setSection(before, 'Review', review));
+  let text = before;
+  for (const name of names) text = setSection(text, name, getSection(now, name));
+  fs.writeFileSync(file, text);
   return other;
 }
 
@@ -297,26 +356,56 @@ function parseArgs(argv) {
   return options;
 }
 
-function start(options) {
+// All that a step needs to know about one task.
+function context(root, slug, values) {
+  const config = readConfig(root);
+  const dir = config.dir ?? 'tasks';
+  const tree = path.join(`${root}.worktrees`, slug);
+  const relFile = path.join(dir, `${slug}.md`);
+  const logDir = path.join(commonDir(root), 'flow', slug);
+  fs.mkdirSync(logDir, { recursive: true });
+  const wikiDir = config.wiki ?? 'wiki';
+  const { minutes: wanted, ...rest } = values;
+  const minutes = Number(wanted ?? config.minutes ?? 30);
+  if (!(minutes > 0)) fail('the time limit (--minutes) must be a number above 0');
+  return {
+    root,
+    config,
+    slug,
+    tree,
+    relFile,
+    logDir,
+    minutes,
+    branch: `flow/${slug}`,
+    taskFile: path.join(tree, relFile),
+    pidFile: path.join(logDir, 'pid'),
+    wikiDir,
+    hasWiki: () => (fs.existsSync(path.join(tree, wikiDir, 'index.md')) ? wikiDir : ''),
+    ...rest,
+  };
+}
+
+// Make the branch, the worktree, and the task file of a new task.
+function create(options, state) {
   const ask = options._.join(' ').trim();
-  if (!/[\p{L}\p{N}]/u.test(ask)) fail('give the task: flow start "<what you want>"');
+  if (!/[\p{L}\p{N}]/u.test(ask)) fail('give the task in quotes, for example: flow start "<what you want>"');
   const root = mainRoot(process.cwd());
   const config = readConfig(root);
   const writer = options.harness ?? config.harness ?? 'claude';
   const reviewer = options.reviewer ?? config.reviewer ?? writer;
   const check = options.check ?? config.check ?? defaultCheck(root);
-  const minutes = Number(options.minutes ?? config.minutes ?? 30);
-  if (!(minutes > 0)) fail('the time limit (--minutes) must be a number above 0');
-  const dir = config.dir ?? 'tasks';
   harnessArgv(writer, '', config);
   harnessArgv(reviewer, '', config);
 
+  // A new project can have no commit yet. A worktree needs one.
+  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD'], root, { allowFail: true }).ok) {
+    git(['commit', '-q', '--allow-empty', '-m', 'Start'], root);
+  }
   const hasOrigin = git(['remote', 'get-url', 'origin'], root, { allowFail: true }).ok;
   if (hasOrigin) git(['fetch', '-q', 'origin'], root, { allowFail: true });
-  const baseCommit = git(['rev-parse', '--verify', '--quiet', `${baseRef(root)}^{commit}`], root, { allowFail: true });
-  if (!baseCommit.ok) fail('the repository has no commit to start from');
-  const base = baseCommit.out;
+  const base = git(['rev-parse', '--verify', '--quiet', `${baseRef(root)}^{commit}`], root).out;
 
+  const dir = config.dir ?? 'tasks';
   const taken = (name) =>
     git(['rev-parse', '--verify', '--quiet', `refs/heads/flow/${name}`], root, { allowFail: true }).ok ||
     git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/flow/${name}`], root, { allowFail: true }).ok ||
@@ -325,35 +414,57 @@ function start(options) {
   let slug = slugify(ask);
   for (let n = 2; taken(slug); n += 1) slug = `${slugify(ask)}-${n}`;
 
-  const branch = `flow/${slug}`;
-  const tree = path.join(`${root}.worktrees`, slug);
-  const relFile = path.join(dir, `${slug}.md`);
-  const taskFile = path.join(tree, relFile);
-  const logDir = path.join(commonDir(root), 'flow', slug);
-  fs.mkdirSync(logDir, { recursive: true });
-  const pidFile = path.join(logDir, 'pid');
-
-  // No upstream: the push below names the task branch, so no git setting can send it to the base branch.
-  git(['worktree', 'add', '-q', '--no-track', '-b', branch, tree, base], root);
-  fs.mkdirSync(path.dirname(taskFile), { recursive: true });
-  fs.writeFileSync(taskFile, taskText({ ask, branch, writer, reviewer, check }));
-  fs.writeFileSync(pidFile, String(process.pid));
+  const task = context(root, slug, { ask, base, writer, reviewer, check, minutes: options.minutes });
+  // No upstream: the push names the task branch, so no git setting can send it to the base branch.
+  git(['worktree', 'add', '-q', '--no-track', '-b', task.branch, task.tree, base], root);
+  fs.mkdirSync(path.dirname(task.taskFile), { recursive: true });
+  fs.writeFileSync(task.taskFile, taskText({ ask, state, branch: task.branch, base, writer, reviewer, check }));
+  fs.writeFileSync(task.pidFile, String(process.pid));
   // The first commit puts the branch ahead of the base, so a new task never looks merged.
-  commitAll(tree, `${slug}: start`);
-  console.log(`Task ${slug}\n  Worktree: ${tree}`);
+  commitAll(task.tree, `${slug}: start`);
+  console.log(`Task ${slug}\n  Worktree: ${task.tree}`);
+  return task;
+}
 
-  const wikiDir = config.wiki ?? 'wiki';
-  const wiki = fs.existsSync(path.join(tree, wikiDir, 'index.md')) ? wikiDir : '';
-  const text = prompts({ taskFile: relFile, check, base, wiki });
-  const title = titleOf(ask);
-  const stop = (state, why) => {
-    setState(taskFile, state);
-    fs.writeFileSync(taskFile, setSection(fs.readFileSync(taskFile, 'utf8'), 'Result', `${state.toUpperCase()}: ${why}`));
-    commitAll(tree, `${slug}: ${state}`);
-    fs.rmSync(pidFile, { force: true });
-    console.log(`\n${state.toUpperCase()}  ${slug}\n  ${why}\n  Nothing was pushed. Read ${taskFile}`);
+// Read a task that exists, by its name.
+function open(options) {
+  const root = mainRoot(process.cwd());
+  const slug = options._[0];
+  const tree = path.join(`${root}.worktrees`, slug ?? '');
+  const file = path.join(tree, readConfig(root).dir ?? 'tasks', `${slug}.md`);
+  if (!slug || !fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, 'utf8');
+  const check = getField(text, 'Check');
+  const task = context(root, slug, {
+    ask: getSection(text, 'Ask'),
+    base: getField(text, 'Base'),
+    writer: options.harness ?? getField(text, 'Writer'),
+    reviewer: options.reviewer ?? getField(text, 'Reviewer'),
+    check: options.check ?? (check === 'none' ? '' : check),
+    minutes: options.minutes,
+  });
+  fs.writeFileSync(task.pidFile, String(process.pid));
+  return task;
+}
+
+function stopper(task) {
+  return (state, why) => {
+    setState(task.taskFile, state);
+    fs.writeFileSync(task.taskFile, setSection(fs.readFileSync(task.taskFile, 'utf8'), 'Result', `${state.toUpperCase()}: ${why}`));
+    commitAll(task.tree, `${task.slug}: ${state}`);
+    fs.rmSync(task.pidFile, { force: true });
+    console.log(`\n${state.toUpperCase()}  ${task.slug}\n  ${why}\n  Nothing was pushed. Read ${task.taskFile}`);
     process.exit(2);
   };
+}
+
+// Build, check, review, hand over. `approved` says that the user approved the plan of a design.
+function build(task, options, approved) {
+  const { root, config, slug, tree, relFile, taskFile, logDir, minutes, branch, base, check, writer, reviewer } = task;
+  const wiki = task.hasWiki();
+  const text = prompts({ taskFile: relFile, check, base, wiki });
+  const title = titleOf(task.ask);
+  const stop = stopper(task);
   const agent = (role, harness, prompt) => {
     const run = runAgent({ role, harness, prompt, cwd: tree, logDir, minutes, config });
     if (!fs.existsSync(taskFile)) fail(`the ${role} removed the task file ${taskFile}`);
@@ -367,7 +478,8 @@ function start(options) {
   };
 
   // 1. Build.
-  agent('writer', writer, text.writer);
+  setState(taskFile, 'building');
+  agent('writer', writer, approved ? text.builder : text.writer);
   if (summaryBlocked()) stop('blocked', 'the writer cannot do the task. The section "Summary" has the reason.');
   commitAll(tree, title);
   const changed = git(['diff', '--name-only', `${base}...HEAD`], tree).out.split('\n').filter((name) => name && name !== relFile);
@@ -388,11 +500,11 @@ function start(options) {
   const before = fs.readFileSync(taskFile, 'utf8');
   const head = git(['rev-parse', 'HEAD'], tree).out;
   const reviewRun = runAgent({ role: 'reviewer', harness: reviewer, prompt: text.reviewer, cwd: tree, logDir, minutes, config });
-  const undone = undoReviewer(tree, relFile, head, before);
+  const undone = keepSections(tree, relFile, head, before, ['Review']);
   if (undone) console.log(`  The reviewer changed ${undone} other thing(s). The driver put them back.`);
   if (!reviewRun.ok) stop('failed', `${reviewRun.why}. Log: ${reviewRun.log}`);
   const review = getSection(fs.readFileSync(taskFile, 'utf8'), 'Review');
-  const findings = (review.match(/^(?:[-*]|\d+\.)\s+/gm) ?? []).length;
+  const findings = countItems(review);
   if (findings === 0 && !/no findings/i.test(review)) {
     stop('failed', 'the reviewer wrote no review: the section "Review" has no list item and no "No findings.".');
   }
@@ -407,25 +519,26 @@ function start(options) {
   }
 
   // 4. Hand over: one page for the person who merges.
-  const files = git(['diff', '--shortstat', `${base}...HEAD`], tree).out;
   const lines = [
     `- Check: ${result.ran ? `\`${check}\` passes (the driver ran it).` : 'no check command. The review is the only check.'}`,
     `- Review: ${findings} finding(s). The section "Review" has each one with its answer.`,
-    `- Change: ${files}`,
+    `- Change: ${git(['diff', '--shortstat', `${base}...HEAD`], tree).out}`,
   ];
-  if (wiki) {
-    const pages = git(['diff', '--name-only', `${base}...HEAD`, '--', wikiDir], tree).out.split('\n').filter(Boolean);
+  if (approved) lines.unshift('- Design: the user approved the plan before the work. A fresh reader tested it (section "Goldfish").');
+  // Read it again: a task such as "flow map" can make the wiki.
+  if (task.hasWiki()) {
+    const pages = git(['diff', '--name-only', `${base}...HEAD`, '--', task.wikiDir], tree).out.split('\n').filter(Boolean);
     lines.push(`- Wiki: ${pages.length ? pages.join(', ') : 'no new lesson'}`);
   }
   setState(taskFile, 'ready');
   fs.writeFileSync(taskFile, setSection(fs.readFileSync(taskFile, 'utf8'), 'Result', lines.join('\n')));
   commitAll(tree, `${slug}: ready`);
-  fs.rmSync(pidFile, { force: true });
+  fs.rmSync(task.pidFile, { force: true });
 
-  const final = fs.readFileSync(taskFile, 'utf8');
-  const body = `${getSection(final, 'Summary')}\n\n${lines.join('\n')}\n\nTask file: ${relFile}`;
+  const body = `${getSection(fs.readFileSync(taskFile, 'utf8'), 'Summary')}\n\n${lines.join('\n')}\n\nTask file: ${relFile}`;
   const handover = `  Title: ${title}\n  Body:\n\n${body}\n`;
   console.log(`\nREADY  ${slug}`);
+  const hasOrigin = git(['remote', 'get-url', 'origin'], root, { allowFail: true }).ok;
   if (!hasOrigin || options.noPush) {
     console.log(`  Not pushed. The branch is ${branch}.\n${handover}`);
     return;
@@ -439,6 +552,68 @@ function start(options) {
   const url = pullRequestUrl(root, branch);
   console.log(url ? `  Open:  ${url}` : `  Pushed the branch ${branch}. Open a pull request for it.`);
   console.log(`${handover}\nRead the diff, then merge. After the merge, run: flow clean`);
+}
+
+// Feed the elephant, then test it against the goldfish.
+function design(options) {
+  const again = open(options);
+  const task = again ?? create(options, 'designing');
+  const { config, slug, tree, relFile, taskFile, logDir, minutes } = task;
+  const text = prompts({ taskFile: relFile, check: task.check, base: task.base, wiki: task.hasWiki() });
+  const stop = stopper(task);
+  if (again) {
+    const state = getField(fs.readFileSync(taskFile, 'utf8'), 'State');
+    if (!['designing', 'designed'].includes(state)) fail(`${slug} has the state "${state}". Only a design that is not built can continue.`);
+  }
+
+  // The elephant: a session with the user. It can change only the design sections.
+  setState(taskFile, 'designing');
+  let before = fs.readFileSync(taskFile, 'utf8');
+  let head = git(['rev-parse', 'HEAD'], tree).out;
+  console.log(`  The design session (${task.writer}) starts. End the session when the design is in ${relFile}.\n`);
+  // A design that has a plan continues from the questions of the fresh reader. A design with no plan starts again.
+  const hasPlan = Boolean(getSection(before, 'Plan'));
+  const chatError = runChat({ harness: task.writer, prompt: hasPlan ? text.elephantAgain : text.elephant, cwd: tree, config });
+  if (chatError) fail(chatError);
+  const undone = keepSections(tree, relFile, head, before, ['Plan', 'Done when']);
+  if (undone) console.log(`  The design session changed ${undone} other thing(s). The driver put them back: a design changes no code.`);
+  if (!getSection(fs.readFileSync(taskFile, 'utf8'), 'Plan')) {
+    fs.rmSync(task.pidFile, { force: true });
+    console.log(`\nThe design has no plan yet. Continue with: flow design ${slug}`);
+    process.exit(2);
+  }
+  commitAll(tree, `${slug}: design`);
+
+  // The goldfish: a fresh reader with no memory of the session.
+  before = setSection(fs.readFileSync(taskFile, 'utf8'), 'Goldfish', '');
+  fs.writeFileSync(taskFile, before);
+  head = git(['rev-parse', 'HEAD'], tree).out;
+  const run = runAgent({ role: 'goldfish', harness: task.reviewer, prompt: text.goldfish, cwd: tree, logDir, minutes, config });
+  keepSections(tree, relFile, head, before, ['Goldfish']);
+  if (!run.ok) stop('failed', `${run.why}. Log: ${run.log}`);
+  const goldfish = getSection(fs.readFileSync(taskFile, 'utf8'), 'Goldfish');
+  if (!goldfish) stop('failed', 'the goldfish wrote nothing in the section "Goldfish".');
+  setState(taskFile, 'designed');
+  commitAll(tree, `${slug}: goldfish test`);
+  fs.rmSync(task.pidFile, { force: true });
+  console.log(`\nDESIGNED  ${slug}
+  A fresh reader left ${countItems(goldfish)} question(s) and finding(s). Read the section "Goldfish" of:
+  ${taskFile}
+  Then answer them with the agent:  flow design ${slug}
+  Or approve the design and build:  flow build ${slug}`);
+}
+
+function start(options) {
+  build(create(options, 'building'), options, false);
+}
+
+function buildCommand(options) {
+  const task = open(options);
+  if (!task) fail('name a task that exists: flow build <task>. See the names with: flow status');
+  const state = getField(fs.readFileSync(task.taskFile, 'utf8'), 'State');
+  if (state !== 'designed') fail(`${task.slug} has the state "${state}". flow build needs a task in the state "designed".`);
+  commitAll(task.tree, `${task.slug}: the user approved the design`);
+  build(task, options, true);
 }
 
 // A task is a worktree below <repo>.worktrees, on a branch flow/<slug>, that has its task file.
@@ -481,20 +656,23 @@ function status() {
   const root = mainRoot(process.cwd());
   const list = tasks(root);
   if (list.length === 0) return console.log('No task. Start one: flow start "<what you want>"');
-  const next = {
-    merged: 'run flow clean',
-    ready: 'you: read the pull request and merge',
-    blocked: 'you: read the task file',
-    failed: 'you: read the task file',
-    stopped: 'the driver ended early: flow clean <task> --force, then start again',
-  };
   const width = Math.max(...list.map((task) => task.slug.length), 4);
   console.log(`${'TASK'.padEnd(width)}  STATE      WRITER  NEXT`);
   for (const task of list) {
+    const alive = driverAlive(root, task.slug);
     let state = task.state;
     if (merged(root, task.branch)) state = 'merged';
-    else if (['building', 'reviewing'].includes(state) && !driverAlive(root, task.slug)) state = 'stopped';
-    console.log(`${task.slug.padEnd(width)}  ${state.padEnd(9)}  ${task.writer.padEnd(6)}  ${next[state] ?? 'the agent works'}`);
+    else if (['building', 'reviewing'].includes(state) && !alive) state = 'stopped';
+    const next = {
+      merged: 'run flow clean',
+      ready: 'you: read the pull request and merge',
+      blocked: 'you: read the task file',
+      failed: 'you: read the task file',
+      stopped: `the driver ended early: flow clean ${task.slug} --force, then start again`,
+      designing: alive ? 'the design session is open' : `you: continue with flow design ${task.slug}`,
+      designed: `you: read "Goldfish", then flow build ${task.slug} or flow design ${task.slug}`,
+    }[state];
+    console.log(`${task.slug.padEnd(width)}  ${state.padEnd(9)}  ${task.writer.padEnd(6)}  ${next ?? 'the agent works'}`);
   }
 }
 
@@ -526,25 +704,32 @@ function clean(options) {
 
 const HELP = `flow: one task = one branch = one pull request
 
-  flow start "<what you want>"   an agent builds it, the check runs, a second agent reviews it
-  flow status                    the tasks and their states
-  flow clean [<task> --force]    remove the worktrees of merged tasks
+  flow start "<what you want>"    small work: an agent builds it, the check runs, a second agent reviews it
+  flow design "<what you want>"   large work: you and an agent write the design, a fresh agent tests it
+  flow design <task>              continue a design: answer the questions of the fresh agent
+  flow build <task>               you approve the design, and the same steps as start run
+  flow map                        old code base, first time: write its map into the wiki
+  flow status                     the tasks and their states
+  flow clean [<task> --force]     remove the worktrees of merged tasks
 
-Options of start:
+Options of start, design, build, and map:
   --harness <name>    the agent that writes (default: claude). Known: ${Object.keys(HARNESSES).join(', ')}
-  --reviewer <name>   the agent that reviews (default: the writer harness)
+  --reviewer <name>   the agent that reviews and that tests a design (default: the writer harness)
   --check "<cmd>"     the command that must pass (default: npm test when package.json has a test script)
   --minutes <n>       the time limit of one agent run (default: 30)
   --no-push           keep the branch local
 
 A file .flow.json in the repository can set: harness, reviewer, check, minutes, dir, wiki, harnesses.
-Exit codes: 0 ready, 1 an error or a failed push, 2 blocked or failed.`;
+Exit codes: 0 done, 1 an error or a failed push, 2 blocked, failed, or a design with no plan.`;
 
 const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
 if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   const options = parseArgs(rest);
   if (command === 'start') start(options);
+  else if (command === 'design') design(options);
+  else if (command === 'build') buildCommand(options);
+  else if (command === 'map') start({ ...options, _: [MAP_ASK] });
   else if (command === 'status') status();
   else if (command === 'clean') clean(options);
   else console.log(HELP);

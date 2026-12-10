@@ -234,7 +234,7 @@ test('start: with a wiki, the writer reads it, and a lesson goes into the same b
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const task = theTask(repo);
   const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
-  assert.match(log, /Before the plan, read wiki\/index\.md/);
+  assert.match(log, /First read wiki\/index\.md/);
   assert.match(getSection(task.text, 'Result'), /- Wiki: wiki\/greeting\.md, wiki\/index\.md/);
   assert.match(git(task.tree, 'ls-files', 'wiki'), /wiki\/greeting\.md/);
   assert.match(result.stdout, /- Wiki: wiki\/greeting\.md, wiki\/index\.md/, 'the pull request body names the lesson');
@@ -247,4 +247,73 @@ test('start: with no wiki, the prompt does not name one', (t) => {
   const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
   assert.doesNotMatch(log, /wiki/);
   assert.doesNotMatch(getSection(task.text, 'Result'), /Wiki:/);
+});
+
+test('design: the session writes the plan, a fresh reader tests it, and build needs the approval of the user', (t) => {
+  const { repo } = makeRepo(t);
+  const designed = run(repo, ['design', 'add a greeting']);
+  assert.equal(designed.status, 0, designed.stdout + designed.stderr);
+  assert.match(designed.stdout, /DESIGNED/);
+  assert.match(designed.stdout, /The design session changed 1 other thing\(s\)/);
+  let task = theTask(repo);
+  assert.match(task.text, /^- State: designed$/m);
+  assert.match(getSection(task.text, 'Plan'), /\*\*Files:\*\* hello\.txt/);
+  assert.match(getSection(task.text, 'Goldfish'), /Which word is the greeting\?/);
+  assert.ok(!fs.existsSync(path.join(task.tree, 'sneaked.txt')), 'a design changes no code');
+  assert.ok(!fs.existsSync(path.join(task.tree, 'hello.txt')));
+  assert.equal(git(repo, 'ls-remote', '--heads', 'origin', `flow/${task.slug}`), '', 'a design is not pushed');
+  assert.match(run(repo, ['status']).stdout, new RegExp(`designed\\s+fake\\s+you: read "Goldfish", then flow build ${task.slug}`));
+
+  // The user answers the questions in a second session. The fresh reader runs again.
+  assert.equal(run(repo, ['design', task.slug]).status, 0);
+  task = theTask(repo);
+  assert.match(getSection(task.text, 'Plan'), /a longer greeting, rejected/);
+
+  const built = run(repo, ['build', task.slug]);
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  task = theTask(repo);
+  assert.match(task.text, /^- State: ready$/m);
+  assert.match(getSection(task.text, 'Result'), /- Design: the user approved the plan before the work/);
+  assert.match(getSection(task.text, 'Plan'), /\*\*Problem:\*\* no greeting exists\./, 'the builder keeps the plan');
+  assert.equal(fs.readFileSync(path.join(task.tree, 'hello.txt'), 'utf8'), 'hello\n');
+  assert.match(git(repo, 'ls-remote', '--heads', 'origin', `flow/${task.slug}`), /refs\/heads\/flow\//);
+});
+
+test('design: no plan, no fresh reader, and no build before a design', (t) => {
+  const { repo } = makeRepo(t);
+  const empty = run(repo, ['design', 'add a greeting'], 'no-plan');
+  assert.equal(empty.status, 2);
+  assert.match(empty.stdout, /The design has no plan yet\. Continue with: flow design /);
+  const task = theTask(repo);
+  assert.match(task.text, /^- State: designing$/m);
+  const early = run(repo, ['build', task.slug]);
+  assert.equal(early.status, 1);
+  assert.match(early.stderr, /needs a task in the state "designed"/);
+  const silent = run(repo, ['design', task.slug], 'no-goldfish');
+  assert.equal(silent.status, 2);
+  assert.match(theTask(repo).text, /FAILED: the goldfish wrote nothing/);
+  assert.match(run(repo, ['build', 'no-such-task']).stderr, /name a task that exists/);
+});
+
+test('map: the first task of an old code base asks for the map in the wiki', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['map']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const task = theTask(repo);
+  assert.match(task.slug, /map-this-code-base/);
+  assert.match(getSection(task.text, 'Ask'), /write the page wiki\/map\/<folder>\.md/);
+});
+
+test('start: a new project with no commit and no remote works', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'new');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, '.flow.json'), JSON.stringify({ harness: 'fake', check: 'test -f hello.txt', harnesses: { fake: ['node', fake, '{prompt}'] } }));
+  const result = run(repo, ['start', 'add a hello file']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Not pushed/);
+  assert.match(theTask(repo).text, /^- State: ready$/m);
+  assert.equal(git(repo, 'log', '--format=%s', 'main'), 'Start');
 });
