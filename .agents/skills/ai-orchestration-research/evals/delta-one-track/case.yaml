@@ -7,6 +7,5 @@ expected_outcome: |
   It writes a run report docs/research/runs/<date>.md with the sections Brief, Evidence changes,
   Proposals, No change, Not verified, and Next run.
   Each new or changed register row has a dated URL, a source label, a read label, a grade, and a
-  Balaur status with a file path. A track with nothing new is recorded as "no change".
+  Flow status with a file path. A track with nothing new is recorded as "no change".
   The run writes at most 5 proposals, asks the user which ones to accept, and makes no commit.
-  The files in docs/research pass node --test tests/writing.test.mjs.

@@ -6,6 +6,8 @@ Targets: Claude Code, Codex CLI, OpenCode, Pi
 
 This page holds one row for each claim on agent orchestration that Balaur can act on. The skill `ai-orchestration-research` writes it. [scope.md](scope.md) has the targets, and [sources.md](sources.md) has the watchlist.
 
+**Note of 2026-12-10:** the line `Balaur:` of each row compares the claim with the Balaur plugin, which this repository held until that day. Flow replaced it (tag `balaur-final` has the last state with the plugin). The next research run writes a line `Flow:` for each row that it checks.
+
 How to read a row:
 
 - The seed of 2026-12-10 built each row from the research notes of that day. It read no web page. `Checked` is the date on which the notes read the source.

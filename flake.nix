@@ -1,13 +1,12 @@
-# The Balaur plugin for Claude Code, as a flake for NixOS and Nix users.
+# Flow, as a flake for NixOS and Nix users.
 #
-#   packages.default              the command `engineering` (balaur.mjs), with the
-#                                 marketplace folder as `passthru.marketplace`
-#   overlays.default              adds `pkgs.engineering`
-#   checks.default                `npm test`, and the packaged command gives the context
+#   packages.default     the command `flow` (flow/flow.mjs)
+#   overlays.default     adds `pkgs.flow-engineering`
+#   checks.default       the tests, and the packaged command prints its help
 #
-# Without Nix, add the repository as a Claude Code marketplace instead (README.md).
+# Without Nix, run the script with node (README.md).
 {
-  description = "balaur: an engineering workflow plugin for Claude Code";
+  description = "flow: one task, one branch, one pull request";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -24,45 +23,31 @@
 
       package =
         {
-          lib,
           writeShellApplication,
           nodejs,
           gitMinimal,
         }:
-        let
-          root = ./.;
-          # Only the files that Claude Code loads. The store path changes when one of them
-          # changes, and not with a test, a doc or a new node version.
-          marketplace = lib.fileset.toSource {
-            inherit root;
-            fileset = lib.fileset.unions [
-              (root + "/.claude-plugin")
-              (root + "/plugins")
-            ];
-          };
-        in
         writeShellApplication {
-          name = "engineering";
-          # The tool runs git to find the repository and its wiki.
+          name = "flow";
+          # The script has no dependency. It runs git, and it starts the harness commands
+          # (for example `claude` or `pi`) that are on the PATH of the user.
           runtimeInputs = [
             nodejs
             gitMinimal
           ];
-          text = ''exec node ${marketplace}/plugins/balaur/scripts/balaur.mjs "$@"'';
-          passthru = { inherit marketplace; };
+          text = ''exec node ${./flow/flow.mjs} "$@"'';
         };
     in
     {
-      overlays.default = final: _prev: { engineering = final.callPackage package { }; };
+      overlays.default = final: _prev: { flow-engineering = final.callPackage package { }; };
 
       packages = forAll (pkgs: {
         default = pkgs.callPackage package { };
       });
 
       checks = forAll (pkgs: {
-        # The tests, in a copy that is a git repository (7 tests need one at the tree root).
         default =
-          pkgs.runCommand "engineering-tests"
+          pkgs.runCommand "flow-tests"
             {
               nativeBuildInputs = [
                 pkgs.nodejs
@@ -74,13 +59,9 @@
               chmod -R u+w work
               cd work
               export HOME=$TMPDIR
-              export npm_config_update_notifier=false
-              git init -q .
               node --version
-              npm test
-              # The package holds only the files that Claude Code loads. A file that the
-              # plugin reads and the package leaves out passes the tests above and fails here.
-              ${self.packages.${pkgs.system}.default}/bin/engineering context --cwd . | grep -q 'End of Balaur context'
+              node --test tests/flow.test.mjs
+              ${self.packages.${pkgs.system}.default}/bin/flow | grep -q 'one task = one branch = one pull request'
               touch $out
             '';
       });
