@@ -169,18 +169,23 @@ ${safeAsk}
 `;
 }
 
-function prompts({ taskFile, check, base }) {
+function prompts({ taskFile, check, base, wiki }) {
+  // The wiki is the memory between tasks. A lesson reaches it only through the pull request, so the user curates it.
+  const readWiki = wiki ? `\nBefore the plan, read ${wiki}/index.md and each page of ${wiki} that matches the task.` : '';
+  const writeWiki = wiki
+    ? `\n6. When this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, and add its line to ${wiki}/index.md. When there is no such fact, change nothing in ${wiki}.`
+    : '';
   const checkLine = check
     ? `Run the check command \`${check}\`. Correct the work until the command passes.`
     : 'No check command exists. Run what you can to show that the work is correct.';
   const rules = 'Rules: change files only in this folder. Do not run git commit and do not run git push: a driver program does that.';
   return {
-    writer: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.
+    writer: `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.${readWiki}
 1. Write the section "Plan" of that file: at most 10 lines.
 2. Write the section "Done when": the checks that show the task is done.
 3. Do the work. Keep the change as small as the task permits.
 4. ${checkLine}
-5. Write the section "Summary": at most 5 lines on what changed and why.
+5. Write the section "Summary": at most 5 lines on what changed and why.${writeWiki}
 ${rules}
 If you cannot do the task, or a check cannot pass, do not change the check. Write the reason in "Summary", with the first word BLOCKED, and stop.`,
     fix: (output) => `You do one task in this folder, which is a git worktree. Read the file ${taskFile}.
@@ -337,7 +342,9 @@ function start(options) {
   commitAll(tree, `${slug}: start`);
   console.log(`Task ${slug}\n  Worktree: ${tree}`);
 
-  const text = prompts({ taskFile: relFile, check, base });
+  const wikiDir = config.wiki ?? 'wiki';
+  const wiki = fs.existsSync(path.join(tree, wikiDir, 'index.md')) ? wikiDir : '';
+  const text = prompts({ taskFile: relFile, check, base, wiki });
   const title = titleOf(ask);
   const stop = (state, why) => {
     setState(taskFile, state);
@@ -406,6 +413,10 @@ function start(options) {
     `- Review: ${findings} finding(s). The section "Review" has each one with its answer.`,
     `- Change: ${files}`,
   ];
+  if (wiki) {
+    const pages = git(['diff', '--name-only', `${base}...HEAD`, '--', wikiDir], tree).out.split('\n').filter(Boolean);
+    lines.push(`- Wiki: ${pages.length ? pages.join(', ') : 'no new lesson'}`);
+  }
   setState(taskFile, 'ready');
   fs.writeFileSync(taskFile, setSection(fs.readFileSync(taskFile, 'utf8'), 'Result', lines.join('\n')));
   commitAll(tree, `${slug}: ready`);
@@ -526,7 +537,7 @@ Options of start:
   --minutes <n>       the time limit of one agent run (default: 30)
   --no-push           keep the branch local
 
-A file .flow.json in the repository can set: harness, reviewer, check, minutes, dir, harnesses.
+A file .flow.json in the repository can set: harness, reviewer, check, minutes, dir, wiki, harnesses.
 Exit codes: 0 ready, 1 an error or a failed push, 2 blocked or failed.`;
 
 const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));

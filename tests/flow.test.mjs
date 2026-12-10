@@ -222,3 +222,29 @@ test('clean and status: an open task is not merged, and the same text gets a new
   assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
   assert.equal(theTask(repo).slug, `${second.slug}-2`);
 });
+
+test('start: with a wiki, the writer reads it, and a lesson goes into the same branch', (t) => {
+  const { repo } = makeRepo(t);
+  fs.mkdirSync(path.join(repo, 'wiki'));
+  fs.writeFileSync(path.join(repo, 'wiki', 'index.md'), '# Wiki\n\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'add a wiki');
+  git(repo, 'push', '-q', 'origin', 'main');
+  const result = run(repo, ['start', 'add a hello file'], 'lesson');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const task = theTask(repo);
+  const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
+  assert.match(log, /Before the plan, read wiki\/index\.md/);
+  assert.match(getSection(task.text, 'Result'), /- Wiki: wiki\/greeting\.md, wiki\/index\.md/);
+  assert.match(git(task.tree, 'ls-files', 'wiki'), /wiki\/greeting\.md/);
+  assert.match(result.stdout, /- Wiki: wiki\/greeting\.md, wiki\/index\.md/, 'the pull request body names the lesson');
+});
+
+test('start: with no wiki, the prompt does not name one', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file'], 'lesson').status, 0);
+  const task = theTask(repo);
+  const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
+  assert.doesNotMatch(log, /wiki/);
+  assert.doesNotMatch(getSection(task.text, 'Result'), /Wiki:/);
+});

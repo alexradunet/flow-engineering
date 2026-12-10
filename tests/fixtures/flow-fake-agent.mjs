@@ -40,6 +40,10 @@ if (prompt.startsWith('You review one change')) {
     process.exit(0);
   }
   fill('Summary', 'Added hello.txt with a greeting.');
+  if (mode === 'lesson' && prompt.includes('wiki/index.md')) {
+    fs.writeFileSync('wiki/greeting.md', '# Greeting\n\nThe check reads only the first word of hello.txt.\n');
+    fs.appendFileSync('wiki/index.md', '- [Greeting](greeting.md): what the check reads\n');
+  }
   fs.writeFileSync('hello.txt', mode === 'bad-first' ? 'wrong\n' : 'hello\n');
   if (mode === 'crash') process.exit(3);
 }
