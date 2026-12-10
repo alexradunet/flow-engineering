@@ -238,7 +238,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Checked: 2026-12-10
 - Recheck: volatile
 - Balaur: partly. `plugins/balaur/scripts/balaur.mjs` (lines 229 to 250) answers with a deny also when the guard throws at a push or an approval. But `plugins/balaur/hooks/hooks.json` (lines 20 to 26) sets no `onFailure`, so a hook process that does not start, or that passes the 30 s timeout, gives no deny. The hook file has the Claude Code format only, and `plugins/balaur/scripts/lib/guard.mjs` says that an approval command "gets `ask` in each folder and each mode of the guard": Codex CLI does not support `ask`.
-- Decision: none
+- Decision: deferred on 2026-12-10 (P1 of run 2026-12-10-2), until P4 of run 2026-12-10 reports.
 - Status: active
 
 ### E-018 Subagents are not in the common set
