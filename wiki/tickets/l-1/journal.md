@@ -66,3 +66,11 @@ The register rows and the baseline rows name the count; `tests/writing.test.mjs`
 ## 2026-12-10 check: cold read of review.md
 
 Findings: unlinked terms (scope.md, the run files, the hooks page), the severity "medium" against "MAJOR" in the report, a wrong row count, the baseline "Checked on" row not updated, no hash check for run 3, the 30 s timeout against the 600 s default, no Node version. Changed: links and the `changeName: none` source in `review.md`, severity "high", the row count, the stand-in meaning, a Not checked line for run 3; the baseline "Checked on" row and the 30 s note (commit after `fe8dd22`); the Node version in the proof runs.
+
+## 2026-12-10 log: Shippable? approved and pushed
+
+The user answered the form with GO (it names the 3 earlier local commits of `main` that the push also sends). Ticket folder committed (`860e71f`). Rebase on `origin/main` (`e357ed7`): no change. `npm test`: 374 pass. Hook file of the clone unchanged. Pushed `HEAD:main`: `e357ed7..860e71f`; the git pre-push hook allowed it. Next: Close, when the user says that the ticket is done.
+
+## 2026-12-10 check: cold read of close.md
+
+Findings: links to evidence missing for the 5 items; the writer of the hook file named only the session hooks; "shell forms that name git" did not cover `sed` with a variable; "no Claude Code hook" did not match action 4; the push named only its last commit. Changed: links to the proof, the baseline run, the plan review, and the journal; both hooks named; the 3 refused forms listed; "hook event" and the stand-in meaning; the push range.

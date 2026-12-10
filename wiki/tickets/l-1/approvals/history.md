@@ -23,3 +23,12 @@
 - Answer of the user:
 
 > 🟢 GO: approve and start the next step
+
+## 2026-12-10 Learned? approved
+
+- Manifest: approvals/learned-001.json sha256 ca14ad677c140033ec8b1f9b98bc438b41c312d9d125f330f57a757127198397
+- Document: close.md sha256 45de593d13788ea1bd8fc14c7c58b141d396034853b0662f91644056d343469d
+- Method: form
+- Answer of the user:
+
+> 🟢 GO: approve and start the next step
