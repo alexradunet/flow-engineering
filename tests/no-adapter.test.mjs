@@ -11,7 +11,8 @@ import { resolve } from '../plugins/balaur/scripts/lib/repo.mjs';
 import { seed } from '../plugins/balaur/scripts/lib/setup.mjs';
 import { setValues } from '../plugins/balaur/scripts/lib/config-write.mjs';
 
-// The conformance check of the core rule "No gate depends on an adapter" (docs/research/scope.md, proposal P4 of
+// The conformance check of the gate model of docs/research/scope.md ("Core rule"; first written for the old rule "No gate
+// depends on an adapter", proposal P4 of
 // docs/research/runs/2026-12-10.md, ticket L-1). It runs 4 risky actions with no Claude Code hook event, in temporary
 // repositories, and counts the actions that a gate stops. The tests pin the result of today: a fix of a gap flips its
 // test and the count on purpose. Ticket L-2 stopped action 1 with `balaur.mjs install-hook`. Actions 2 and 3 are also the paths of the user in a terminal (docs/baseline.md):
