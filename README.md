@@ -17,6 +17,10 @@ flowchart LR
   wiki["repo/wiki<br/>config, rules, knowledge<br/>tickets/KEY: open tickets"] --> host
 ```
 
+## 🌊 Flow: the short path
+
+For a small task, use [Flow](docs/flow.md): one script with 3 commands. One agent builds, the driver runs your tests, a second agent reviews, and you merge one pull request.
+
 ## 🚀 Start
 
 Install the plugin in one of these ways:

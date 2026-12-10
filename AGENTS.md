@@ -8,6 +8,11 @@ Balaur adapts to the code repository as it is: put each fix for a gap into balau
 Balaur must stay as native to its host (Claude Code) as possible. It changes often,
 so your memory of a host feature can be old.
 
+## 🌊 Flow is not a part of the plugin
+
+Flow (`flow/flow.mjs`, [docs/flow.md](docs/flow.md), `tests/flow.test.mjs`) is a separate tool in this repository. It names harness commands, and it pushes the branch of a task.
+The plugin rules of this file do not apply to it: "no external tool", "no provider name", the 5 docs checks, and the baseline. Its files are not in `plugins/balaur/`, so a change of Flow is not a release of the plugin.
+
 ## 🔎 Docs first: do these 5 checks before each Balaur change
 
 1. **Changelog.** Read the Claude Code changelog (https://code.claude.com/docs/en/changelog).
