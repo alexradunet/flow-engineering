@@ -70,3 +70,7 @@ The paraphrase matches. Changed: the commit of each test run, `nix flake check` 
 ## 2026-12-10 decision: Shippable? approved
 
 Form answer GO on manifest `approvals/shippable-001.json` (sha256 c0b3484465d8), head 4505ce6, patch-id afc9cf0097a9. GO also approves the push to `main` (with the local main commit 2f3ff29). Decision 1: accept 72eab18 and 4505ce6 with no second blind review.
+
+## 2026-12-10 log: push to main
+
+`git fetch`: origin/main 660580f is an ancestor of the branch, so no rebase. `npm test` again: 376 of 376 pass. `git push origin HEAD:main`: 660580f..327f2b2, with the local main commit 2f3ff29. The gate guard passed the push. Balaur 0.8.0 is released. Next: Close when the user says the ticket is done.

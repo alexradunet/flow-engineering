@@ -7,7 +7,7 @@ item: ""
 workflow: full-v4
 phase: review
 state: go
-next: Rebase on origin/main and push to main, then Close.
+next: Close when you say the ticket is done.
 waiting_on: ""
 branch: users/alex/L-2-cli-writes-gate-guard-hook
 worktree: /home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook
@@ -26,9 +26,9 @@ updated: 2026-12-10
 - State: 🟢 go
 - Phase: review
 - Open gate: none
-- Next: Rebase on origin/main and push to main, then Close.
+- Next: Close when you say the ticket is done.
 - Waiting on: nobody
-- Done so far: Shippable? approved on 2026-12-10.
+- Done so far: Shippable? approved, pushed to main as 327f2b2 (0.8.0).
 - Updated: 2026-12-10
 
 ## Files
