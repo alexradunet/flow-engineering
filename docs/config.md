@@ -121,6 +121,7 @@ Evidence Testing or a required gate. Balaur reads no other ticket layout: lint r
 - `doctor` also warns on setup gaps:
   - `config:placeholder`: `repo.branchPattern` still holds `<user>`. `balaur.mjs worktree` also refuses that pattern.
   - `config:checkouts`: no Checkouts row, or the main checkout path does not exist on this machine.
+  - `hook:pre-push`: the git pre-push hook file of the gate guard is missing, names another plugin folder, or is the hook of another tool. Run `balaur.mjs install-hook`. `doctor` only reads the file.
 - A missing file gives the defaults. 
 
 ## 🔒 Rules

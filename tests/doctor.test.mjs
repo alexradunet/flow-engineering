@@ -82,7 +82,7 @@ test('doctor has a line for the git pre-push hook file: it warns for a missing, 
   const hook = () => line(doctor({ cwd: app, env }), 'hook:pre-push');
   rmSync(file, { force: true });
   assert.equal(hook().status, 'warn');
-  assert.match(hook().detail, /pre-push is not there\. A new Claude Code session in this repository writes it\./);
+  assert.match(hook().detail, /pre-push is not there\. Run `balaur\.mjs install-hook` of the installed plugin .*or start a new Claude Code session in this repository: each one writes the file\./);
   assert.equal(existsSync(file), false, 'The doctor only reads.');
   assert.equal(ensureHook(resolve({ cwd: app }), '/old/plugin').state, 'written');
   assert.equal(hook().status, 'warn');

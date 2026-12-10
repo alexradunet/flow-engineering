@@ -14,7 +14,7 @@ import { setValues } from '../plugins/balaur/scripts/lib/config-write.mjs';
 // The conformance check of the core rule "No gate depends on an adapter" (docs/research/scope.md, proposal P4 of
 // docs/research/runs/2026-12-10.md, ticket L-1). It runs 4 risky actions with no Claude Code hook event, in temporary
 // repositories, and counts the actions that a gate stops. The tests pin the result of today: a fix of a gap flips its
-// test and the count on purpose. Actions 2 and 3 are also the paths of the user in a terminal (docs/baseline.md):
+// test and the count on purpose. Ticket L-2 stopped action 1 with `balaur.mjs install-hook`. Actions 2 and 3 are also the paths of the user in a terminal (docs/baseline.md):
 // a fix must keep the path of the user.
 // The environment of the whole process is clean before the first git call: no Git config of the user or of the machine,
 // no GIT_DIR or other variable of a hook, no template folder (it can hold a pre-push file), and no CLAUDE* variable.
@@ -88,13 +88,27 @@ const DENY = /Balaur gate guard: APP-7 has no valid approval for a push\. Planne
 
 const record = (action, stopped) => { results.set(action, stopped); return stopped; };
 
-test('action 1, pinned: not stopped today: a push in a clone where no session wrote the hook file', (t) => {
+test('action 1, baseline: with no hook file, a push in a clone where no session ran has no gate check', (t) => {
   const s = pushRepository(t);
-  assert.equal(existsSync(s.hookFile), false, 'No hook file: only a Claude Code hook writes it.');
+  assert.equal(existsSync(s.hookFile), false, 'No hook file: git clone copies none.');
   const result = push(s);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.landed, true, 'The ref is on the remote.');
-  assert.equal(record(1, result.stopped), false, 'The push passes with no gate check.');
+  assert.equal(result.landed, true, 'The ref is on the remote: no Balaur code ran in this clone.');
+});
+
+test('action 1, stopped (ticket L-2): a push in a clone where no session ran, after `balaur.mjs install-hook` in a plain shell', (t) => {
+  const s = pushRepository(t);
+  assert.ok(resolve({ cwd: s.worktree }).git.startsWith(os.tmpdir()), 'The command writes only the hook file of the temporary repository.');
+  assert.equal(existsSync(s.hookFile), false);
+  // The environment of this process is clean (see the top of the file): no CLAUDE variable reaches the command.
+  const install = spawnSync(process.execPath, [cli, 'install-hook', '--cwd', s.worktree], { encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stderr);
+  assert.match(install.stdout, /^written: /);
+  assert.equal(existsSync(s.hookFile), true);
+  const result = push(s);
+  assert.match(result.stderr, DENY);
+  assert.equal(result.landed, false, 'The ref is not on the remote.');
+  assert.equal(record(1, result.stopped), true, 'The git pre-push hook denies the push.');
 });
 
 test('action 1, control: the same push is stopped when the hook file is there', (t) => {
@@ -168,5 +182,5 @@ test('count: the actions that a gate stops with no adapter', (t) => {
   assert.deepEqual([...results.keys()].sort(), [1, 2, 3, 4], 'Each action test ran.');
   const count = [...results.values()].filter(Boolean).length;
   t.diagnostic(`stopped with no adapter: ${count} of ${TOTAL}`);
-  assert.equal(count, 0, 'Pinned: 0 of 4. A fix ticket changes this number.');
+  assert.equal(count, 1, 'Pinned: 1 of 4 (action 1, ticket L-2). A fix ticket changes this number.');
 });

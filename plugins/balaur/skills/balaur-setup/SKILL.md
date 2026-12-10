@@ -37,6 +37,7 @@ resolved path in each command.
 | `<F> config set <file>.<key>=<value> ...` | Set frontmatter values. Validates first; writes nothing on a problem | the wiki folder |
 | `<F> config row checkouts <name> [cells...] [--delete]` | Add, replace, or delete a row of the **Checkouts** table | the wiki folder |
 | `<F> config --json` | Read the config | nothing |
+| `<F> install-hook` | Write the git pre-push hook file of the gate guard for this plugin folder. It takes no `--wiki`. It exits 1 for the hook of another tool or `core.hooksPath`. | `<git common dir>/hooks/pre-push` |
 
 - Add `--wiki <dir>` to a command to use another wiki folder for one call.
 - Put each `config set` assignment and each table cell in double quotes. This keeps `{KEY}`, spaces, and `@` safe in every shell.
@@ -134,11 +135,12 @@ Do not continue to step 7 while `<user>` remains in `repo.branchPattern`. `workt
 
 ### Step 7. Finish
 
-1. Run `doctor`. It must show no `fail` line.
-2. Offer the 🧩 Optional extras.
-3. Tell the user to commit the wiki: `git add wiki`, then `git commit`.
-4. Push only when the user asks and approves the exact command.
-5. Tell the user: "Say `start <KEY>` to begin a ticket, or `new local ticket`."
+1. Run `install-hook` in each clone of the Checkouts rows on this machine (`--cwd "<path>"`). Report each exit 1 with its text. Do this also when no Claude Code session runs there.
+2. Run `doctor`. It must show no `fail` line.
+3. Offer the 🧩 Optional extras.
+4. Tell the user to commit the wiki: `git add wiki`, then `git commit`.
+5. Push only when the user asks and approves the exact command.
+6. Tell the user: "Say `start <KEY>` to begin a ticket, or `new local ticket`."
 
 ## 🔄 Refresh the config
 
@@ -162,6 +164,7 @@ Do not repeat a step that is already done. Do not ask again for values that the 
 | `warn config:<kind>.md Missing` | Step 3 (seed) |
 | `warn config:placeholder` or `warn config:checkouts` | Step 4 (your values) |
 | `fail config` | Show the error. Fix the value with `config set`. |
+| `warn hook:pre-push` | Step 7 (run `install-hook`) |
 | no `fail`, no `warn` | Step 7 |
 
 ## 🧩 Optional extras
@@ -197,5 +200,5 @@ Tell the user: say "show the board" in any session. The `board` skill shows the 
 - A config value that all users share changes in the balaur repository (`templates/`), not only in one wiki.
   Then each user runs 🔄 Refresh the config.
 - Never call a tracker, a change request host, or a CI tool.
-- The gate guard is a git pre-push hook file (`<git common dir>/hooks/pre-push`). The session start hook writes it in a repository with a wiki, and `doctor` shows it as `hook:pre-push`. After `init`, that line is `warn` until a new session starts: tell the user to start one. Balaur does not replace the pre-push hook of another tool.
+- The gate guard is a git pre-push hook file (`<git common dir>/hooks/pre-push`). `install-hook` (step 7) and the session start hook write it in a repository with a wiki, and `doctor` shows it as `hook:pre-push`. Git does not copy it with a clone, so run `install-hook` in each clone. The file names one plugin folder: a session with another plugin copy writes it again with its own folder, and the check is the same. Balaur does not replace the pre-push hook of another tool.
 - Only the user can loosen the gate guard. `BALAUR_GATE_GUARD=ask` or `BALAUR_GATE_GUARD=off` in the environment changes the answer of the PreToolUse hook to a push that skips the git hooks. The git hook does not read that variable. Never set that variable for the user, and never write it into a settings file.

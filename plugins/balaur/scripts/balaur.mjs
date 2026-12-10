@@ -15,6 +15,8 @@
 //   board --all [--json] [--today <date>]   the boards of this repository and of the other repositories next to its main checkout (folders with wiki/balaur/config); writes no file
 //   statusline   the Claude Code status line: the status line JSON on stdin, one line on stdout; writes nothing, prints an empty line on an error
 //   statusline --install --data <plugin data folder> [--settings <file>]   write <data>/statusline.mjs and add statusLine to the settings (only when it has none)
+//   install-hook [--cwd <dir>] [--json]   write the git pre-push hook file of the gate guard (<git common dir>/hooks/pre-push) for this plugin
+//            folder; exit 1 when the file of another tool, core.hooksPath, or an error stops the write. It takes no --wiki
 //   local-key [--json]   the next key L-<n> of a ticket with no work item (it moves the counter <git common dir>/balaur/local-key)
 //   worktree <KEY> --summary "<goal>" [--base <ref>] [--create] [--json]   plan or create the ticket worktree and branch
 //   gate-open <key> <gate> [extra files...] [--dry-run] [--json] [--today <yyyy-mm-dd>]
@@ -140,7 +142,7 @@ export function doctor({ cwd, wiki, env = process.env } = {}) {
   add('repo:remote', where.repo.remote ? 'ok' : 'warn', where.repo.remote ?? 'No origin remote.');
   add('wiki', where.wiki.exists ? 'ok' : 'fail', where.wiki.exists ? `${where.wiki.path} (${where.wiki.source})` : `Not found: ${path.join(where.wiki.path, 'balaur')}. Run "balaur.mjs init", or say "set up balaur".`);
   if (!where.wiki.exists) return results;
-  // The git pre-push hook file checks the gates of each push of the clone. The doctor only reads it: a session start writes it.
+  // The git pre-push hook file checks the gates of each push of the clone. The doctor only reads it: `install-hook` and a session start write it.
   { const hook = ensureHook(where, pluginRoot, { write: false }); add('hook:pre-push', hook.state === 'current' ? 'ok' : 'warn', hook.detail); }
 
   try {
@@ -357,6 +359,14 @@ export function main(argv = process.argv.slice(2)) {
         console.log(board.groups.map((group) => `${group.emoji} ${group.label} ${group.tickets.length}`).join(' · '));
         for (const error of board.errors) console.log(`  read error ${error.folder}: ${error.message}`);
       }
+    } else if (cmd === 'install-hook') {
+      // With --wiki, resolve takes any folder as the wiki, and the file of the clone at --cwd is still written: so no --wiki here.
+      if (args._.length !== 1 || args.wiki !== undefined) throw new BalaurError('Usage: balaur.mjs install-hook [--cwd <dir>] [--json]. It takes no --wiki.', 'bad-args');
+      const where = resolve(opts);
+      if (!where.wiki.exists) throw new BalaurError(`No wiki at ${where.wiki.path}. Run the balaur-setup skill.`, 'no-wiki');
+      const result = ensureHook(where, pluginRoot);
+      console.log(args.json ? JSON.stringify(result, null, 2) : `${result.state}: ${result.detail}`);
+      return ['current', 'written'].includes(result.state) ? 0 : 1;
     } else if (cmd === 'local-key') {
       if (args._.length !== 1) throw new BalaurError('Usage: balaur.mjs local-key [--json].', 'bad-args');
       const where = resolve(opts);
@@ -415,7 +425,7 @@ export function main(argv = process.argv.slice(2)) {
       if (args.json) console.log(JSON.stringify(result, null, 2));
       else console.log(` ${result.gate} ${result.status} (${result.date}, ${result.method}): ${result.manifest} sha256 ${result.hash}. ${args.dryRun ? 'Would write' : 'Wrote'}: ${result.writes.join(', ')}.`);
     } else {
-      console.error('Usage: node balaur.mjs <where|config|doctor|lint|detect|init|seed|board|local-key|worktree|gate-open|gate-approve|hook|context|statusline> [--wiki <dir>] [--cwd <dir>] [--json]');
+      console.error('Usage: node balaur.mjs <where|config|doctor|lint|detect|init|seed|board|install-hook|local-key|worktree|gate-open|gate-approve|hook|context|statusline> [--wiki <dir>] [--cwd <dir>] [--json]');
       return 2;
     }
     return 0;

@@ -609,7 +609,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Checked: 2026-12-10
 - Recheck: volatile
 - Balaur: one harness. Three parts hold only in Claude Code. The block of `--no-verify` and `core.hooksPath`, and the `ask` on `gate-approve`, are in the `PreToolUse` hook (`plugins/balaur/hooks/hooks.json`, lines 20 to 26; `plugins/balaur/scripts/lib/guard.mjs`, lines 2 to 3 and 417 to 427). Only a Claude Code hook writes the pre-push hook file: `docs/baseline.md` (line 104) says that a clone with no Claude Code session "has no hook file". `docs/baseline.md` (line 124) says that the agent can write "an approval that the user did not give".
-- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`).
+- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`). Ticket L-2 (Balaur 0.8.0): `balaur.mjs install-hook` writes the hook file with no adapter, so 1 of 4. The bypass of this row (`--no-verify`, action 2) stays open.
 - Status: active
 
 ### E-046 A long instruction file adds cost and does not raise success

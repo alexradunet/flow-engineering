@@ -11,12 +11,12 @@ The gate guard checks each push in a git pre-push hook file (`<git common dir>/h
 
 | Component | Layer | File | Role | Change |
 |---|---|---|---|---|
-| ensureHook | Core | [pre-push.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/pre-push.mjs:309) | Writes or checks the hook file. States: current, written, foreign, hooks-path, error; with `write: false` also missing and stale. | planned (the `detail` texts) |
-| hookText | Core | [pre-push.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/pre-push.mjs:287) | The `/bin/sh` text of the hook file. Its comment and its "plugin folder is gone" message name only a Claude Code session. | planned |
-| CLI | CLI | [balaur.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/balaur.mjs) | The command list and `doctor`. `doctor` reads the hook file with `write: false` (line 144). | planned |
+| ensureHook | Core | [pre-push.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/pre-push.mjs:309) | Writes or checks the hook file. States: current, written, foreign, hooks-path, error; with `write: false` also missing and stale. | done |
+| hookText | Core | [pre-push.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/pre-push.mjs:287) | The `/bin/sh` text of the hook file. Its comment and its "plugin folder is gone" message name `install-hook`. | done |
+| CLI | CLI | [balaur.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/balaur.mjs) | The command list and `doctor`. `doctor` reads the hook file with `write: false`. `install-hook` writes it. | done |
 | sessionStart | Adapter | [hook.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/hook.mjs:390) | Writes the hook file at each session start in a repository with a wiki. | none |
 | preTool | Adapter | [guard.mjs](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/scripts/lib/guard.mjs:561) | Writes the hook file before a push of a session. | none |
-| balaur-setup skill | Skill | [SKILL.md](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/skills/balaur-setup/SKILL.md:200) | Says that the session start writes the file, and that `doctor` warns until a new session starts. | planned |
+| balaur-setup skill | Skill | [SKILL.md](/home/alex/Projects/forge-engineering.worktrees/l-2-cli-writes-gate-guard-hook/plugins/balaur/skills/balaur-setup/SKILL.md:200) | Says that the session start writes the file, and Step 7 runs `install-hook`. | done |
 
 ## Flow
 

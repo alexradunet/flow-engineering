@@ -703,9 +703,58 @@ test('a hook file whose plugin folder is gone stops the push with a message', (t
   commitAll(s.app, 'a change on main');
   const result = push(s.app, 'origin', 'main');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Balaur gate guard: the plugin folder of the pre-push hook is gone.*Start a Claude Code session in this repository.*--no-verify/);
+  assert.match(result.stderr, /Balaur gate guard: the plugin folder of the pre-push hook is gone.*Run install-hook of the installed Balaur plugin.*or start a Claude Code session in this repository.*--no-verify/);
   assert.equal(install(s).state, 'written', 'A session start writes the file again.');
   assert.equal(push(s.app, 'origin', 'main').status, 0, 'A push of main with no ticket work passes.');
+});
+
+/** `balaur.mjs install-hook` as a plain shell runs it: no Git variable of a hook, no CLAUDE variable. It returns { status, stdout, stderr }. */
+function installHook(...args) {
+  const env = { ...process.env };
+  clearGitEnv(env);
+  for (const name of Object.keys(env)) if (name.startsWith('CLAUDE')) delete env[name];
+  return spawnSync(process.execPath, [cli, 'install-hook', ...args], { encoding: 'utf8', env });
+}
+
+test('install-hook writes the hook file with no Claude Code session, and it exits 1 when it cannot', (t) => {
+  const s = setup(t, { approved: [] });
+  const where = resolve({ cwd: s.worktree });
+  assert.ok(where.git.startsWith(os.tmpdir()), `The test repository is in the temporary folder: ${where.git}`);
+  assert.equal(existsSync(hookFile(s)), false);
+  const first = installHook('--cwd', s.worktree);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stdout.trim(), `written: ${hookFile(s)} runs ${pluginDir}`);
+  assert.equal(readFileSync(hookFile(s), 'utf8'), hookText(pluginDir));
+  const again = installHook('--cwd', s.worktree, '--json');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), { state: 'current', file: hookFile(s), detail: `${hookFile(s)} runs ${pluginDir}` });
+  // --wiki takes any folder as the wiki, so the command refuses it and writes nothing.
+  rmSync(hookFile(s));
+  const wiki = installHook('--cwd', s.worktree, '--wiki', s.root);
+  assert.equal(wiki.status, 1);
+  assert.match(wiki.stderr, /Usage: balaur\.mjs install-hook \[--cwd <dir>\] \[--json\]\. It takes no --wiki\./);
+  assert.equal(existsSync(hookFile(s)), false);
+  // The hook of another tool stays.
+  writeFileSync(hookFile(s), '#!/bin/sh\nexit 0\n');
+  const foreign = installHook('--cwd', s.worktree);
+  assert.equal(foreign.status, 1);
+  assert.match(foreign.stdout, /^foreign: .*is the hook of another tool/);
+  assert.equal(readFileSync(hookFile(s), 'utf8'), '#!/bin/sh\nexit 0\n');
+  rmSync(hookFile(s));
+  // With core.hooksPath, Git does not run the file: nothing is written.
+  git(s.app, 'config', 'core.hooksPath', '.husky');
+  const configured = installHook('--cwd', s.worktree);
+  assert.equal(configured.status, 1);
+  assert.match(configured.stdout, /^hooks-path: core\.hooksPath is \.husky/);
+  assert.equal(existsSync(hookFile(s)), false);
+  // A repository with no wiki/balaur gets no file.
+  const bare = mkdtempSync(path.join(os.tmpdir(), 'balaur-no-wiki-'));
+  t.after(() => rmSync(bare, { recursive: true, force: true }));
+  git(bare, 'init', '-q', '--template=');
+  const none = installHook('--cwd', bare);
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /No wiki at .*Run the balaur-setup skill\./);
+  assert.equal(existsSync(path.join(bare, '.git', 'hooks', 'pre-push')), false);
 });
 
 test('clearGitEnv removes the variables that Git sets for a hook, and no other variable', () => {

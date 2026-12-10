@@ -287,10 +287,10 @@ export function hookText(root) {
   if (/[\r\n]/.test(String(root))) throw new Error('The plugin folder has a line end in its path.');
   return [
     '#!/bin/sh',
-    '# The Balaur pre-push hook. The Claude Code session start hook of Balaur writes this file.',
+    '# The Balaur pre-push hook. `balaur.mjs install-hook` and the Claude Code session start hook of Balaur write this file.',
     `${ROOT_MARK}${root}`,
     `cli=${shellQuote(path.join(root, 'scripts', 'balaur.mjs'))}`,
-    `[ -f "$cli" ] || { echo "${PREFIX} the plugin folder of the pre-push hook is gone, so the gates of this push are unknown. Start a Claude Code session in this repository (it writes this file again), or push with --no-verify." >&2; exit 1; }`,
+    `[ -f "$cli" ] || { echo "${PREFIX} the plugin folder of the pre-push hook is gone, so the gates of this push are unknown. Run install-hook of the installed Balaur plugin (balaur.mjs install-hook, see the balaur-setup skill), or start a Claude Code session in this repository: each one writes this file again. Or push with --no-verify." >&2; exit 1; }`,
     'exec node "$cli" pre-push "$@"',
     '',
   ].join('\n');
@@ -325,7 +325,7 @@ export function ensureHook(where, root, { write = true } = {}) {
   if (old !== null && !old.split('\n').some((line) => line.startsWith(ROOT_MARK))) return foreign;
   const text = hookText(root);
   if (old === text && executable) return { state: 'current', file, detail: `${file} runs ${root}` };
-  const again = 'A new Claude Code session in this repository writes it';
+  const again = 'Run `balaur.mjs install-hook` of the installed plugin (see the balaur-setup skill), or start a new Claude Code session in this repository: each one writes the file';
   if (!write) return old === null ? { state: 'missing', file, detail: `${file} is not there. ${again}.` } : { state: 'stale', file, detail: `${file} names another plugin folder, or it is not executable. ${again} again.` };
   const temp = `${file}.${process.pid}.tmp`;
   try {

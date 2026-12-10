@@ -109,7 +109,9 @@ Balaur 0.7.0 checks a push in a git pre-push hook. The hook file is `<git common
 - A ticket is checked when the pushed commit changes its folder, also at a push of the base branch. A push that carries the folder of an open ticket needs its approvals.
 - Commit the ticket folder before a push. A ticket folder that is on disk and not in the pushed commit stops the push.
 
-Balaur does not replace the pre-push hook of another tool, and it writes no file when `core.hooksPath` is set: `doctor` warns, and the PreToolUse hook denies each push of a session there. The list of seen tickets is gone: the folder `<git common dir>/balaur/tickets/` is not read, and you can delete it. To remove the hook, delete the hook file after you remove the plugin: a session with the plugin writes it again.
+Balaur 0.8.0: `balaur.mjs install-hook` writes the hook file with no Claude Code session. Run it in each clone where you push, also a clone that only a terminal or another tool uses. The setup runs it, and `doctor` names it.
+
+Balaur does not replace the pre-push hook of another tool, and it writes no file when `core.hooksPath` is set: `doctor` warns, and the PreToolUse hook denies each push of a session there. The list of seen tickets is gone: the folder `<git common dir>/balaur/tickets/` is not read, and you can delete it. To remove the hook, delete the hook file after you remove the plugin: a session with the plugin, or `install-hook`, writes it again.
 
 ## 📦 Where things live
 
@@ -132,7 +134,7 @@ The wiki has the visibility of the repository. Use a private repository: the wik
 | `plugins/balaur/hooks/` | `hooks.json`: the hooks of Claude Code. `SessionStart` gives each session the paths, the ticket context, the `balaur` and `style` rules, and the company rules of `<wiki>/rules/`, in at most 3 parts of at most 9,000 characters (2 parts for a session without company rules). `SessionStart` also writes the git pre-push hook file of the gate guard. `UserPromptSubmit` sets the ticket title, and `PreToolUse` asks before an approval command and denies a push that skips the git hooks. See `Claude Code host` in [baseline.md](docs/baseline.md). |
 | `plugins/balaur/skills/` | `ticket`, `agents`, `board`, `wiki`, `balaur-setup`, `writing` |
 | `plugins/balaur/templates/` | The config templates (`config/`) and the rule pages (`rules/`) |
-| `plugins/balaur/scripts/` | `balaur.mjs` (init, config, lint, board, local-key, worktree, gate-open, gate-approve, hook, context, doctor, detect, seed, statusline) |
+| `plugins/balaur/scripts/` | `balaur.mjs` (init, config, lint, board, install-hook, local-key, worktree, gate-open, gate-approve, hook, context, doctor, detect, seed, statusline) |
 | `docs/` | [config.md](docs/config.md) (config format), [wiki.md](docs/wiki.md) (sharing and scripts), [evaluation.md](docs/evaluation.md) (behavioral runs: `npm run eval` gives the cases of `tests/evals/` to a real agent session), and [baseline.md](docs/baseline.md) (the host features that balaur uses) |
 | `AGENTS.md` | [Rules for agents that develop balaur](AGENTS.md): docs-first checks, tests, and file format |
 
