@@ -22,3 +22,12 @@
 - Answer of the user:
 
 > approve
+
+## 2026-12-10 Learned? approved
+
+- Manifest: approvals/learned-001.json sha256 e48264312550b68fdc7698326f9f134c56297939ac209237b7811b8f0cbe7ea2
+- Document: close.md sha256 8465eb4f5b1bd7dc50c01c35e5a469d515374fcc967212814660e63000a306c9
+- Method: form
+- Answer of the user:
+
+> approve

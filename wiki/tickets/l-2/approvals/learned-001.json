@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "gate": "Learned?",
+  "documents": [
+    {
+      "path": "close.md",
+      "sha256": "8465eb4f5b1bd7dc50c01c35e5a469d515374fcc967212814660e63000a306c9"
+    }
+  ]
+}

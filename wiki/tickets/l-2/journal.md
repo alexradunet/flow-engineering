@@ -74,3 +74,7 @@ Form answer GO on manifest `approvals/shippable-001.json` (sha256 c0b3484465d8),
 ## 2026-12-10 log: push to main
 
 `git fetch`: origin/main 660580f is an ancestor of the branch, so no rebase. `npm test` again: 376 of 376 pass. `git push origin HEAD:main`: 660580f..327f2b2, with the local main commit 2f3ff29. The gate guard passed the push. Balaur 0.8.0 is released. Next: Close when the user says the ticket is done.
+
+## 2026-12-10 check: cold read of close.md
+
+The paraphrase matches. Changed: `327f2b2` is named as the pushed head with the code of 5dc44c5 and 72eab18, links to the test, the proof, and the plan review, the reason of the `--wiki` refusal in one clear line, the bwrap view in plain words, and "stopped where Balaur code runs" for action 1. Rejected: the 3 Knowledge links resolve wrongly from close.md. They are the text of `wiki/tickets/l-2.md`, and a note now says so.
