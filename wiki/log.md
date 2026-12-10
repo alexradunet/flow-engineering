@@ -16,3 +16,8 @@ type: log
 - Updated [tooling/claude-code-worktree-isolation.md](tooling/claude-code-worktree-isolation.md)
 - Created [tooling/balaur-evals-managed-plugin.md](tooling/balaur-evals-managed-plugin.md)
 - Created [tickets/l-2.md](tickets/l-2.md)
+
+## 2026-12-10 close: L-3 Remote wall, soft local gates
+
+- Updated [gate-guard/balaur-gate-guard.md](gate-guard/balaur-gate-guard.md)
+- Created [tickets/l-3.md](tickets/l-3.md)
