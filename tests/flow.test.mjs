@@ -288,11 +288,17 @@ test('design: no plan, no fresh reader, and no build before a design', (t) => {
   assert.match(task.text, /^- State: designing$/m);
   const early = run(repo, ['build', task.slug]);
   assert.equal(early.status, 1);
-  assert.match(early.stderr, /needs a task in the state "designed"/);
+  assert.match(early.stderr, /This command needs one of: designed\./);
+  // A fresh reader that fails does not lose the design: the same command continues.
   const silent = run(repo, ['design', task.slug], 'no-goldfish');
   assert.equal(silent.status, 2);
-  assert.match(theTask(repo).text, /FAILED: the goldfish wrote nothing/);
+  assert.match(silent.stdout, /The fresh reader did not finish.*\n\s+The design is kept/);
+  assert.match(theTask(repo).text, /^- State: designing$/m);
+  assert.match(getSection(theTask(repo).text, 'Plan'), /\*\*Problem:\*\*/);
+  assert.equal(run(repo, ['design', task.slug]).status, 0);
+  assert.match(theTask(repo).text, /^- State: designed$/m);
   assert.match(run(repo, ['build', 'no-such-task']).stderr, /name a task that exists/);
+  assert.match(run(repo, ['build', '../repo']).stderr, /name a task that exists/);
 });
 
 test('map: the first task of an old code base asks for the map in the wiki', (t) => {
@@ -316,4 +322,54 @@ test('start: a new project with no commit and no remote works', (t) => {
   assert.match(result.stdout, /Not pushed/);
   assert.match(theTask(repo).text, /^- State: ready$/m);
   assert.equal(git(repo, 'log', '--format=%s', 'main'), 'Start');
+});
+
+test('design and build: only one driver, known harness names, and the approved plan stays', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['design', 'add a greeting']).status, 0);
+  const { slug } = theTask(repo);
+
+  // A session that writes the file with other line ends does not empty the plan.
+  assert.equal(run(repo, ['design', slug], 'crlf').status, 0);
+  assert.match(getSection(theTask(repo).text, 'Plan'), /\*\*Problem:\*\* no greeting exists\./);
+
+  // A driver that runs now: this test process has the pid.
+  const pidFile = path.join(repo, '.git', 'flow', slug, 'pid');
+  fs.writeFileSync(pidFile, String(process.pid));
+  const busy = run(repo, ['build', slug]);
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /a driver of .* runs now/);
+  fs.rmSync(pidFile);
+
+  const wrong = run(repo, ['build', slug, '--harness', 'nope']);
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /unknown harness "nope"/);
+  assert.match(theTask(repo).text, /^- State: designed$/m, 'a wrong option changes no state');
+
+  // A build that fails can start again from the approved design.
+  assert.equal(run(repo, ['build', slug], 'builder-crash').status, 2);
+  assert.match(run(repo, ['status']).stdout, new RegExp(`failed\\s+fake\\s+you: read the task file\\. Try again: flow build ${slug}`));
+  const again = run(repo, ['build', slug], 'builder-rewrites');
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(again.stdout, /The build starts again from the approved design\./);
+  const task = theTask(repo);
+  assert.match(task.text, /^- State: ready$/m);
+  assert.match(getSection(task.text, 'Plan'), /\*\*Problem:\*\* no greeting exists\./, 'the builder cannot change the approved plan');
+  assert.doesNotMatch(task.text, /the builder wrote a new plan/);
+});
+
+test('a new project: the first commit does not take the staged files of the user', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'new');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, '.flow.json'), JSON.stringify({ harness: 'fake', check: 'test -f hello.txt', harnesses: { fake: ['node', fake, '{prompt}'] } }));
+  fs.writeFileSync(path.join(repo, 'draft.txt'), 'not ready\n');
+  git(repo, 'add', 'draft.txt');
+  const result = run(repo, ['start', 'add a hello file']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /this new repository has files that are not in a commit/);
+  assert.equal(git(repo, 'show', '--stat', '--format=%s', 'main'), 'Start', 'the first commit is empty');
+  assert.match(git(repo, 'status', '--porcelain'), /^A  draft\.txt$/m, 'the file of the user stays staged');
 });

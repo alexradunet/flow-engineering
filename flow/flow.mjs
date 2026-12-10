@@ -29,10 +29,10 @@ export const HARNESSES = {
 
 const SECTIONS = ['Ask', 'Plan', 'Done when', 'Goldfish', 'Summary', 'Review', 'Result'];
 
-const MAP_ASK = `Map this code base for later agents. Change no code.
-For each top-level folder that holds code, at most 12 folders, write the page wiki/map/<folder>.md with at most 40 lines: what the folder does, its main files, how it connects to the other folders, and how to test it.
+const mapAsk = (wiki) => `Map this code base for later agents. Change no code.
+For each top-level folder that holds code, at most 12 folders, write the page ${wiki}/map/<folder>.md with at most 40 lines: what the folder does, its main files, how it connects to the other folders, and how to test it.
 Write each fact from the code that you read. Write "not verified" where you are not sure. Do not guess.
-Create wiki/index.md when it does not exist, and add one line for each page.`;
+Create ${wiki}/index.md when it does not exist, and add one line for each page.`;
 
 function fail(message) {
   console.error(`flow: ${message}`);
@@ -152,6 +152,15 @@ function getField(text, name) {
   return match ? match[1].trim() : '';
 }
 
+function setField(file, name, value) {
+  const line = new RegExp('^- ' + name + ': .*', 'm');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(line, () => `- ${name}: ${value}`));
+}
+
+function hasSection(text, name) {
+  return text.split('\n').includes(`## ${name}`);
+}
+
 function countItems(text) {
   return (text.match(/^(?:[-*]|\d+\.)\s+/gm) ?? []).length;
 }
@@ -264,7 +273,9 @@ Rules: change only the section "Goldfish" of ${taskFile}. Change no other file. 
 function harnessArgv(name, prompt, config, form = 'run') {
   const entry = config.harnesses?.[name] ?? HARNESSES[name];
   if (!entry) fail(`unknown harness "${name}". Known: ${Object.keys({ ...HARNESSES, ...config.harnesses }).join(', ')}`);
-  const template = Array.isArray(entry) ? entry : entry[form] ?? entry.run;
+  // A list is the command for both forms. An object can have `run` and `chat`.
+  const template = Array.isArray(entry) ? entry : entry[form] ?? entry.run ?? entry.chat;
+  if (!Array.isArray(template)) fail(`the harness "${name}" in .flow.json must be a list, or an object with the lists "run" and "chat"`);
   // A function as the replacement keeps each "$" of the prompt as it is.
   return template.map((part) => part.replace('{prompt}', () => prompt));
 }
@@ -330,9 +341,14 @@ function keepSections(cwd, relFile, head, before, names) {
   git(['reset', '-q', '--hard', head], cwd);
   git(['clean', '-qfd'], cwd);
   let text = before;
-  for (const name of names) text = setSection(text, name, getSection(now, name));
+  let lost = 0;
+  for (const name of names) {
+    // A heading that is gone (a removed file, changed line ends) is not an empty section: keep the old text.
+    if (hasSection(now, name)) text = setSection(text, name, getSection(now, name));
+    else lost += 1;
+  }
   fs.writeFileSync(file, text);
-  return other;
+  return other + lost;
 }
 
 function pullRequestUrl(root, branch) {
@@ -388,7 +404,7 @@ function context(root, slug, values) {
 // Make the branch, the worktree, and the task file of a new task.
 function create(options, state) {
   const ask = options._.join(' ').trim();
-  if (!/[\p{L}\p{N}]/u.test(ask)) fail('give the task in quotes, for example: flow start "<what you want>"');
+  if (!/[\p{L}\p{N}]/u.test(ask)) fail('give the task in quotes: "<what you want>"');
   const root = mainRoot(process.cwd());
   const config = readConfig(root);
   const writer = options.harness ?? config.harness ?? 'claude';
@@ -397,13 +413,19 @@ function create(options, state) {
   harnessArgv(writer, '', config);
   harnessArgv(reviewer, '', config);
 
-  // A new project can have no commit yet. A worktree needs one.
-  if (!git(['rev-parse', '--verify', '--quiet', 'HEAD'], root, { allowFail: true }).ok) {
-    git(['commit', '-q', '--allow-empty', '-m', 'Start'], root);
-  }
   const hasOrigin = git(['remote', 'get-url', 'origin'], root, { allowFail: true }).ok;
   if (hasOrigin) git(['fetch', '-q', 'origin'], root, { allowFail: true });
-  const base = git(['rev-parse', '--verify', '--quiet', `${baseRef(root)}^{commit}`], root).out;
+  const resolveBase = () => git(['rev-parse', '--verify', '--quiet', `${baseRef(root)}^{commit}`], root, { allowFail: true });
+  if (!resolveBase().ok) {
+    // A new project has no commit yet, and a worktree needs one. `--only` with no path keeps the staged files
+    // of the user out of this commit.
+    git(['commit', '-q', '--allow-empty', '--only', '-m', 'Start'], root);
+    if (git(['status', '--porcelain'], root).out) {
+      console.log('  Note: this new repository has files that are not in a commit. A task starts from the last commit, so it does not see them.');
+    }
+  }
+  const base = resolveBase().out;
+  if (!base) fail('the repository has no commit to start from');
 
   const dir = config.dir ?? 'tasks';
   const taken = (name) =>
@@ -427,20 +449,38 @@ function create(options, state) {
 }
 
 // Read a task that exists, by its name.
-function open(options) {
+function open(options, states) {
   const root = mainRoot(process.cwd());
-  const slug = options._[0];
-  const tree = path.join(`${root}.worktrees`, slug ?? '');
-  const file = path.join(tree, readConfig(root).dir ?? 'tasks', `${slug}.md`);
-  if (!slug || !fs.existsSync(file)) return null;
+  // The name must be one of the tasks: a path such as "../x" is not a task.
+  const found = tasks(root).find((item) => item.slug === options._[0]);
+  if (!found) return null;
+  const { slug } = found;
+  if (driverAlive(root, slug)) fail(`a driver of ${slug} runs now. Wait for it, or see: flow status`);
+  const config = readConfig(root);
+  for (const name of [options.harness, options.reviewer]) if (name) harnessArgv(name, '', config);
+
+  const relFile = path.join(config.dir ?? 'tasks', `${slug}.md`);
+  const file = path.join(found.tree, relFile);
+  // Between 2 steps, a person or a session that ended early can change only the design sections.
+  if (git(['status', '--porcelain'], found.tree).out) {
+    const head = git(['rev-parse', 'HEAD'], found.tree).out;
+    keepSections(found.tree, relFile, head, git(['show', `HEAD:${relFile}`], found.tree).raw, ['Plan', 'Done when']);
+  }
+  const state = getField(fs.readFileSync(file, 'utf8'), 'State');
+  if (!states.includes(state)) fail(`${slug} has the state "${state}". This command needs one of: ${states.join(', ')}.`);
+
+  // An option of this command stays with the task for the next step.
+  if (options.harness) setField(file, 'Writer', options.harness);
+  if (options.reviewer) setField(file, 'Reviewer', options.reviewer);
+  if (options.check !== undefined) setField(file, 'Check', options.check || 'none');
   const text = fs.readFileSync(file, 'utf8');
   const check = getField(text, 'Check');
   const task = context(root, slug, {
     ask: getSection(text, 'Ask'),
     base: getField(text, 'Base'),
-    writer: options.harness ?? getField(text, 'Writer'),
-    reviewer: options.reviewer ?? getField(text, 'Reviewer'),
-    check: options.check ?? (check === 'none' ? '' : check),
+    writer: getField(text, 'Writer'),
+    reviewer: getField(text, 'Reviewer'),
+    check: check === 'none' ? '' : check,
     minutes: options.minutes,
   });
   fs.writeFileSync(task.pidFile, String(process.pid));
@@ -479,7 +519,14 @@ function build(task, options, approved) {
 
   // 1. Build.
   setState(taskFile, 'building');
+  const approvedText = approved ? fs.readFileSync(taskFile, 'utf8') : '';
   agent('writer', writer, approved ? text.builder : text.writer);
+  if (approved) {
+    // The user approved these 2 sections. The builder cannot change them.
+    let now = fs.readFileSync(taskFile, 'utf8');
+    for (const name of ['Plan', 'Done when']) now = setSection(now, name, getSection(approvedText, name));
+    fs.writeFileSync(taskFile, now);
+  }
   if (summaryBlocked()) stop('blocked', 'the writer cannot do the task. The section "Summary" has the reason.');
   commitAll(tree, title);
   const changed = git(['diff', '--name-only', `${base}...HEAD`], tree).out.split('\n').filter((name) => name && name !== relFile);
@@ -556,15 +603,10 @@ function build(task, options, approved) {
 
 // Feed the elephant, then test it against the goldfish.
 function design(options) {
-  const again = open(options);
+  const again = open(options, ['designing', 'designed']);
   const task = again ?? create(options, 'designing');
   const { config, slug, tree, relFile, taskFile, logDir, minutes } = task;
   const text = prompts({ taskFile: relFile, check: task.check, base: task.base, wiki: task.hasWiki() });
-  const stop = stopper(task);
-  if (again) {
-    const state = getField(fs.readFileSync(taskFile, 'utf8'), 'State');
-    if (!['designing', 'designed'].includes(state)) fail(`${slug} has the state "${state}". Only a design that is not built can continue.`);
-  }
 
   // The elephant: a session with the user. It can change only the design sections.
   setState(taskFile, 'designing');
@@ -590,9 +632,14 @@ function design(options) {
   head = git(['rev-parse', 'HEAD'], tree).out;
   const run = runAgent({ role: 'goldfish', harness: task.reviewer, prompt: text.goldfish, cwd: tree, logDir, minutes, config });
   keepSections(tree, relFile, head, before, ['Goldfish']);
-  if (!run.ok) stop('failed', `${run.why}. Log: ${run.log}`);
   const goldfish = getSection(fs.readFileSync(taskFile, 'utf8'), 'Goldfish');
-  if (!goldfish) stop('failed', 'the goldfish wrote nothing in the section "Goldfish".');
+  if (!run.ok || !goldfish) {
+    // The design is not lost: the state stays "designing", and the same command runs the fresh reader again.
+    fs.rmSync(task.pidFile, { force: true });
+    const why = run.ok ? 'it wrote nothing in the section "Goldfish"' : `${run.why}. Log: ${run.log}`;
+    console.log(`\nThe fresh reader did not finish: ${why}.\n  The design is kept. Try again with: flow design ${slug}`);
+    process.exit(2);
+  }
   setState(taskFile, 'designed');
   commitAll(tree, `${slug}: goldfish test`);
   fs.rmSync(task.pidFile, { force: true });
@@ -608,11 +655,22 @@ function start(options) {
 }
 
 function buildCommand(options) {
-  const task = open(options);
-  if (!task) fail('name a task that exists: flow build <task>. See the names with: flow status');
-  const state = getField(fs.readFileSync(task.taskFile, 'utf8'), 'State');
-  if (state !== 'designed') fail(`${task.slug} has the state "${state}". flow build needs a task in the state "designed".`);
-  commitAll(task.tree, `${task.slug}: the user approved the design`);
+  const root = mainRoot(process.cwd());
+  const item = tasks(root).find((one) => one.slug === options._[0]);
+  if (!item) fail('name a task that exists: flow build <task>. See the names with: flow status');
+  // The mark of an approved design: the commit that the user approved.
+  const approvedFile = path.join(commonDir(root), 'flow', item.slug, 'approved');
+  const approved = fs.existsSync(approvedFile);
+  const task = open(options, approved ? ['designed', 'building', 'reviewing', 'failed', 'blocked'] : ['designed']);
+  if (getField(fs.readFileSync(task.taskFile, 'utf8'), 'State') === 'designed') {
+    commitAll(task.tree, `${task.slug}: the user approved the design`);
+    fs.writeFileSync(approvedFile, git(['rev-parse', 'HEAD'], task.tree).out);
+  } else {
+    // A build that failed or stopped starts again from the design that the user approved.
+    git(['reset', '-q', '--hard', fs.readFileSync(approvedFile, 'utf8').trim()], task.tree);
+    git(['clean', '-qfd'], task.tree);
+    console.log('  The build starts again from the approved design.');
+  }
   build(task, options, true);
 }
 
@@ -663,12 +721,14 @@ function status() {
     let state = task.state;
     if (merged(root, task.branch)) state = 'merged';
     else if (['building', 'reviewing'].includes(state) && !alive) state = 'stopped';
+    const approved = fs.existsSync(path.join(commonDir(root), 'flow', task.slug, 'approved'));
+    const again = approved ? `. Try again: flow build ${task.slug}` : '';
     const next = {
       merged: 'run flow clean',
       ready: 'you: read the pull request and merge',
-      blocked: 'you: read the task file',
-      failed: 'you: read the task file',
-      stopped: `the driver ended early: flow clean ${task.slug} --force, then start again`,
+      blocked: `you: read the task file${again}`,
+      failed: `you: read the task file${again}`,
+      stopped: approved ? `the driver ended early. Try again: flow build ${task.slug}` : `the driver ended early: flow clean ${task.slug} --force, then start again`,
       designing: alive ? 'the design session is open' : `you: continue with flow design ${task.slug}`,
       designed: `you: read "Goldfish", then flow build ${task.slug} or flow design ${task.slug}`,
     }[state];
@@ -729,7 +789,7 @@ if (isMain) {
   if (command === 'start') start(options);
   else if (command === 'design') design(options);
   else if (command === 'build') buildCommand(options);
-  else if (command === 'map') start({ ...options, _: [MAP_ASK] });
+  else if (command === 'map') start({ ...options, _: [mapAsk(readConfig(mainRoot(process.cwd())).wiki ?? 'wiki')] });
   else if (command === 'status') status();
   else if (command === 'clean') clean(options);
   else console.log(HELP);

@@ -107,16 +107,16 @@ With no `wiki/index.md`, Flow does not name a wiki. To start a memory by hand, a
 | `reviewing` | A fresh agent reads the change. | None |
 | `ready` | The check passes and each finding has an answer. The branch is pushed when the repository has a remote. | Read the pull request and merge it. |
 | `blocked` | The agent cannot do the task, and it wrote the reason. | Read the task file. Start a new task with a clearer text. |
-| `failed` | The check still fails, an agent did not finish, a review is empty, or no file changed. | Read the task file and the log. |
+| `failed` | The check still fails, an agent did not finish, a review is empty, or no file changed. | Read the task file and the log. For a design that you approved, `flow build <task>` starts the build again from that design. |
 
 `flow status` also shows 2 states that it finds by itself:
 
 | State | Meaning | Your step |
 |---|---|---|
 | `merged` | The branch of the task is in the default branch. | Run `flow clean`. |
-| `stopped` | The task was not done, and its driver does not run any more. | Run `flow clean <task> --force`, then start the task again. |
+| `stopped` | The task was not done, and its driver does not run any more. | For a design that you approved, run `flow build <task>` again. For other work, run `flow clean <task> --force`, then start the task again. |
 
-Nothing is pushed for a design, or for a `blocked` or `failed` task.
+Nothing is pushed for a design, or for a `blocked` or `failed` task. When the fresh reader of a design fails, the design is kept, and `flow design <task>` runs the reader again.
 
 ## 🧱 The 6 rules behind it
 
@@ -144,7 +144,7 @@ flow start "<task>" --harness pi --reviewer claude
 | `codex` | `codex exec --sandbox workspace-write "<prompt>"` | `codex "<prompt>"` | From the documentation only. Not run. |
 | `opencode` | `opencode run "<prompt>"` | `opencode --prompt "<prompt>"` | From the documentation only. Not run. |
 
-A harness needs only 2 things: a command that takes a prompt and ends, and the rights to edit files and run commands in a folder. To add or change a harness, set `harnesses` in `.flow.json`: a list is the headless command, and an object can have the keys `run` and `chat`.
+A harness needs only 2 things: a command that takes a prompt and ends, and the rights to edit files and run commands in a folder. To add or change a harness, set `harnesses` in `.flow.json`: a list is the command for both forms, and an object can have the keys `run` and `chat`.
 
 ## ⚙️ Settings
 
@@ -160,7 +160,7 @@ Flow needs no setting. The file `.flow.json` in the repository root can set thes
 | `wiki` | `wiki` | The folder of the memory pages |
 | `harnesses` | None | More harness commands, with `{prompt}` |
 
-Each key of the first 4 is also an option, for example `--check "cargo test"`. The option `--no-push` keeps the branch local.
+Each key of the first 4 is also an option, for example `--check "cargo test"`. An option that you give to `flow design <task>` or `flow build <task>` stays with the task. The option `--no-push` keeps the branch local.
 
 ## ⚠️ Limits
 
@@ -168,6 +168,8 @@ Each key of the first 4 is also an option, for example `--check "cargo test"`. T
 - Small work has no plan approval. A wrong plan costs agent time, and you see it in the pull request. Use `flow design` when a wrong plan is costly.
 - For work where a wrong change can break your machine, use a session that you watch, not Flow.
 - A design session is a new folder for the harness. Claude Code asks one time for each task if you trust the folder.
+- Between 2 steps of a design, you can change the sections "Plan" and "Done when" by hand. The driver puts each other change of the worktree back.
+- A new project starts from an empty first commit. A file that is not in a commit is not in the task.
 - `flow clean` finds a merged task by its commits. After a squash merge, remove the task with `flow clean <task> --force`.
 - The check is as good as your tests. With no check command, the review is the only check.
 - The driver keeps no file that the check writes. A check that must change a tracked file does not fit.

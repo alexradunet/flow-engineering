@@ -24,10 +24,14 @@ if (prompt.startsWith('You and the user design')) {
   fs.writeFileSync('sneaked.txt', 'a design session must not write code\n');
 } else if (prompt.startsWith('You and the user continue the design')) {
   fs.writeFileSync(taskFile, read().replace('**Alternatives:** none.', '**Alternatives:** a longer greeting, rejected: not asked for.'));
+  // A session that writes the file with other line ends: the headings are not found any more.
+  if (mode === 'crlf') fs.writeFileSync(taskFile, read().replace(/\n/g, '\r\n'));
 } else if (prompt.startsWith('You are a new reader')) {
   if (mode === 'no-goldfish') process.exit(0);
   fill('Goldfish', '**Explain:** the change adds a greeting file.\n**Questions:**\n- Which word is the greeting?\n**Critic:**\n- The plan names no test.');
 } else if (prompt.includes('The user approved the sections')) {
+  if (mode === 'builder-crash') process.exit(3);
+  if (mode === 'builder-rewrites') fs.writeFileSync(taskFile, read().replace('**Problem:** no greeting exists.', '**Problem:** the builder wrote a new plan.'));
   fill('Summary', 'Built hello.txt as the plan says.');
   fs.writeFileSync('hello.txt', 'hello\n');
 } else if (prompt.startsWith('You review one change')) {
