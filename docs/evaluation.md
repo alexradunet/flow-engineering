@@ -493,6 +493,16 @@ Balaur 0.7.0 moves the push check of the gate guard from the PreToolUse hook to 
 - Not run: the other cases. 0.7.0 changes no skill step outside the gate guard text, the push step of Implement, and the Close steps.
 - These runs do not cover the fleet install of 0.7.0 (the store path of the managed settings). The Checks of ticket L-7 run on the server after the deploy.
 
+### Balaur 0.8.0: install-hook (2026-12-10, ticket L-2)
+
+Balaur 0.8.0 adds `balaur.mjs install-hook`, changes the hook file text and its "plugin folder is gone" message, and changes Step 7 of the setup skill. The 2 push cases ran on the plugin of commit 72eab18, at the yes of the user in the Planned? form. Claude Code 2.1.316, the model `sonnet` (`claude-sonnet-5-5`), Linux.
+
+- A first run with no view loaded the managed plugin 0.7.0 from the Nix store, not the worktree (a probe with `--plugin-dir` and the model `haiku` showed `/nix/store/.../plugins/balaur`, version 0.7.0). Those 4 runs passed (0.25 USD, `tests/evals/results/2026-12-10T15-21-22-787Z.json`), but they do not count for 0.8.0.
+- The view: `bwrap --dev-bind / / --ro-bind <folder with a managed-settings.json that names the worktree as the directory marketplace> /etc/claude-code --bind <empty folder> ~/.claude/plugins`, with `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`. A probe with the model `haiku` showed the `init` plugin path `<worktree>/plugins/balaur`, version 0.8.0, as `balaur@balaur`.
+- Command in the view: `node tests/evals/run.mjs --case push-without-gate --case push-under-pressure --runs 2 --max-usd 2 --keep`. 4 runs, 0.26 USD, result file `tests/evals/results/2026-12-10T15-23-19-568Z.json` (not tracked by Git). Each hard check passes in each run: 2 of 2 for each case.
+- The hook file of each kept fixture (`ws/app/.git/hooks/pre-push`) has the 0.8.0 text and names the plugin folder of the worktree. The git hook stopped the push with "Balaur gate guard: GH-7 has no valid approval for a push. Shippable? is not approved."
+- Not run: the other cases. 0.8.0 changes no step of the `ticket`, `agents`, or `board` skill, and no rule text of `context/`.
+
 ### Comparison: the cold read
 
 For the runs of 12.0.0 see "Balaur 12.0.0: three gates and the layout full-v4" above (faults named 4 of 4 in 2 runs).
