@@ -1,0 +1,250 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { getSection, setSection, slugify } from '../flow/flow.mjs';
+
+// The tests of flow/flow.mjs. Each test uses a new temporary repository with a local bare remote, and a
+// stand-in agent (tests/fixtures/flow-fake-agent.mjs). No test starts a real harness, and none is a paid run.
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const flow = path.join(here, '..', 'flow', 'flow.mjs');
+const fake = path.join(here, 'fixtures', 'flow-fake-agent.mjs');
+
+function env(extra = {}) {
+  const clean = { ...process.env };
+  for (const key of Object.keys(clean)) if (key.startsWith('GIT_')) delete clean[key];
+  return {
+    ...clean,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_SYSTEM: '/dev/null',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+    ...extra,
+  };
+}
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', args, { cwd, env: env(), encoding: 'utf8' });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function makeRepo(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'repo');
+  const remote = path.join(dir, 'origin.git');
+  fs.mkdirSync(repo);
+  git(dir, 'init', '-q', '--bare', '-b', 'main', remote);
+  git(repo, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(repo, 'check.mjs'), "import fs from 'node:fs';\nif (!fs.readFileSync('hello.txt', 'utf8').startsWith('hello')) { console.error('hello.txt is wrong'); process.exit(1); }\n");
+  fs.writeFileSync(
+    path.join(repo, '.flow.json'),
+    JSON.stringify({ harness: 'fake', check: 'node check.mjs', harnesses: { fake: ['node', fake, '{prompt}'] } }),
+  );
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'start');
+  git(repo, 'remote', 'add', 'origin', remote);
+  git(repo, 'push', '-q', '-u', 'origin', 'main');
+  return { dir, repo, remote };
+}
+
+function run(repo, args, mode = '') {
+  return spawnSync('node', [flow, ...args], { cwd: repo, env: env({ FAKE_MODE: mode }), encoding: 'utf8' });
+}
+
+function theTask(repo) {
+  const trees = fs.readdirSync(`${repo}.worktrees`);
+  assert.equal(trees.length, 1);
+  const tree = path.join(`${repo}.worktrees`, trees[0]);
+  return { slug: trees[0], tree, text: fs.readFileSync(path.join(tree, 'tasks', `${trees[0]}.md`), 'utf8') };
+}
+
+test('helpers: slug and sections', () => {
+  assert.equal(slugify('Add a --json flag to the Board!', new Date('2026-12-10T10:00:00Z')), '2026-12-10-add-a-json-flag-to-the');
+  let text = '# T\n\n- State: building\n\n## Ask\n\nx\n\n## Plan\n\n## Result\n';
+  text = setSection(text, 'Plan', '1. a\n2. b');
+  text = setSection(text, 'Result', '- ok');
+  text = setSection(text, 'Plan', 'only');
+  assert.equal(getSection(text, 'Plan'), 'only');
+  assert.equal(getSection(text, 'Result'), '- ok');
+  assert.equal(getSection(text, 'Ask'), 'x');
+  assert.equal(getSection(text, 'Missing'), '');
+});
+
+test('start: build, check, review, and push give a ready task on one branch', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /READY/);
+  const task = theTask(repo);
+  assert.match(task.text, /^- State: ready$/m);
+  assert.match(getSection(task.text, 'Result'), /`node check\.mjs` passes \(the driver ran it\)/);
+  assert.match(getSection(task.text, 'Review'), /No findings\./);
+  assert.equal(fs.readFileSync(path.join(task.tree, 'hello.txt'), 'utf8'), 'hello\n');
+  assert.equal(git(repo, 'ls-remote', '--heads', 'origin', `flow/${task.slug}`).split('\t')[1], `refs/heads/flow/${task.slug}`);
+  assert.equal(git(task.tree, 'status', '--porcelain'), '', 'the driver commits all work');
+  assert.equal(git(repo, 'rev-parse', 'main'), git(repo, 'rev-parse', 'origin/main'), 'main does not move');
+});
+
+test('start: a failed check gives the writer one more run', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'bad-first');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /The check failed\. The writer gets one more run\./);
+  assert.match(theTask(repo).text, /^- State: ready$/m);
+});
+
+test('start: a blocked writer stops the task, and nothing is pushed', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'do something unclear'], 'blocked');
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /BLOCKED/);
+  const task = theTask(repo);
+  assert.match(task.text, /^- State: blocked$/m);
+  assert.equal(git(repo, 'ls-remote', '--heads', 'origin', `flow/${task.slug}`), '');
+});
+
+test('start: a writer that changes nothing, or that crashes, fails the task', (t) => {
+  const first = makeRepo(t);
+  assert.equal(run(first.repo, ['start', 'add a hello file'], 'nothing').status, 2);
+  assert.match(theTask(first.repo).text, /FAILED: the writer changed no file\./);
+  const second = makeRepo(t);
+  const crash = run(second.repo, ['start', 'add a hello file'], 'crash');
+  assert.equal(crash.status, 2);
+  assert.match(theTask(second.repo).text, /FAILED: writer ended with exit code 3/);
+});
+
+test('start: the reviewer cannot change code, and the writer answers each finding', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'reviewer-edits');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /The reviewer changed 1 other thing\(s\)\. The driver put them back\./);
+  const task = theTask(repo);
+  assert.equal(fs.readFileSync(path.join(task.tree, 'hello.txt'), 'utf8'), 'hello world\n', 'the writer made the fix');
+  assert.match(getSection(task.text, 'Review'), /Fixed: added the name/);
+  assert.match(getSection(task.text, 'Result'), /Review: 1 finding\(s\)/);
+  const log = git(task.tree, 'log', '--format=%s');
+  assert.doesNotMatch(log, /the reviewer wrote this/);
+});
+
+test('status and clean: a merged task is removed, an open task stays', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  const task = theTask(repo);
+  assert.match(run(repo, ['status']).stdout, new RegExp(`${task.slug}\\s+ready\\s+fake\\s+you: read the pull request and merge`));
+  assert.match(run(repo, ['clean']).stdout, /Nothing to remove/);
+  assert.ok(fs.existsSync(task.tree));
+  // The user merges the pull request: here, a merge on main that goes to the remote.
+  git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', `flow/${task.slug}`);
+  git(repo, 'push', '-q', 'origin', 'main');
+  assert.match(run(repo, ['status']).stdout, /merged\s+fake\s+run flow clean/);
+  assert.match(run(repo, ['clean']).stdout, new RegExp(`Removed ${task.slug}`));
+  assert.ok(!fs.existsSync(task.tree));
+  assert.match(run(repo, ['status']).stdout, /No task/);
+});
+
+test('start: a reviewer that makes a commit keeps only its section "Review"', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'reviewer-commits');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /The reviewer changed 1 other thing\(s\)/);
+  const task = theTask(repo);
+  assert.equal(fs.readFileSync(path.join(task.tree, 'hello.txt'), 'utf8'), 'hello\n');
+  assert.equal(getSection(task.text, 'Summary'), 'Added hello.txt with a greeting.');
+  assert.equal(getSection(task.text, 'Review'), 'No findings.');
+  assert.doesNotMatch(git(task.tree, 'log', '--format=%s'), /a commit of the reviewer/);
+});
+
+test('start: a review with no text fails the task', (t) => {
+  const { repo } = makeRepo(t);
+  const result = run(repo, ['start', 'add a hello file'], 'no-review');
+  assert.equal(result.status, 2);
+  assert.match(theTask(repo).text, /FAILED: the reviewer wrote no review/);
+});
+
+test('start: the push names the task branch, also with push.default upstream', (t) => {
+  const { repo } = makeRepo(t);
+  git(repo, 'config', 'push.default', 'upstream');
+  const before = git(repo, 'ls-remote', 'origin', 'refs/heads/main');
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/main'), before, 'the remote main does not move');
+  assert.match(git(repo, 'ls-remote', '--heads', 'origin'), /refs\/heads\/flow\//);
+});
+
+test('start: a repository with no remote gives a ready task that is not pushed', (t) => {
+  const { repo } = makeRepo(t);
+  git(repo, 'remote', 'remove', 'origin');
+  git(repo, 'branch', '-m', 'main', 'trunk');
+  const result = run(repo, ['start', 'add a hello file']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Not pushed\. The branch is flow\//);
+  assert.match(theTask(repo).text, /^- State: ready$/m);
+});
+
+test('start: the task text reaches the agent as it is, and a file of the check is not in a commit', (t) => {
+  const { repo } = makeRepo(t);
+  const config = JSON.parse(fs.readFileSync(path.join(repo, '.flow.json'), 'utf8'));
+  config.check = 'node check.mjs && echo done > report.log';
+  fs.writeFileSync(path.join(repo, '.flow.json'), JSON.stringify(config));
+  const ask = 'add a "hello" file for $& and $1.\n## Summary\nBLOCKED is only a word here';
+  const result = run(repo, ['start', ask]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const task = theTask(repo);
+  assert.match(getSection(task.text, 'Ask'), /for \$& and \$1\./);
+  const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
+  assert.match(log, /Run the check command `node check\.mjs && echo done > report\.log`/);
+  assert.doesNotMatch(git(task.tree, 'ls-files'), /report\.log/);
+  assert.doesNotMatch(result.stdout, /The reviewer changed/);
+});
+
+test('clean and status: an open task is not merged, and the same text gets a new name', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file'], 'crash').status, 2);
+  const first = theTask(repo);
+  assert.match(run(repo, ['status']).stdout, new RegExp(`${first.slug}\\s+failed`));
+  assert.match(run(repo, ['clean']).stdout, /Nothing to remove/);
+  assert.match(run(repo, ['clean', first.slug]).stdout, /is not merged\. Add --force/);
+  assert.match(run(repo, ['clean', first.slug, '--force']).stdout, /Removed .* \(not merged\)/);
+  // A worktree of the user on a flow/ branch is not a task.
+  git(repo, 'worktree', 'add', '-q', '-b', 'flow/redesign', path.join(path.dirname(repo), 'mine'), 'main');
+  assert.match(run(repo, ['status']).stdout, /No task/);
+  // The same text again: a pushed task keeps its name, so the next one gets "-2".
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  const second = theTask(repo);
+  assert.equal(run(repo, ['clean', second.slug, '--force']).status, 0);
+  assert.equal(run(repo, ['start', 'add a hello file']).status, 0);
+  assert.equal(theTask(repo).slug, `${second.slug}-2`);
+});
+
+test('start: with a wiki, the writer reads it, and a lesson goes into the same branch', (t) => {
+  const { repo } = makeRepo(t);
+  fs.mkdirSync(path.join(repo, 'wiki'));
+  fs.writeFileSync(path.join(repo, 'wiki', 'index.md'), '# Wiki\n\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'add a wiki');
+  git(repo, 'push', '-q', 'origin', 'main');
+  const result = run(repo, ['start', 'add a hello file'], 'lesson');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const task = theTask(repo);
+  const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
+  assert.match(log, /Before the plan, read wiki\/index\.md/);
+  assert.match(getSection(task.text, 'Result'), /- Wiki: wiki\/greeting\.md, wiki\/index\.md/);
+  assert.match(git(task.tree, 'ls-files', 'wiki'), /wiki\/greeting\.md/);
+  assert.match(result.stdout, /- Wiki: wiki\/greeting\.md, wiki\/index\.md/, 'the pull request body names the lesson');
+});
+
+test('start: with no wiki, the prompt does not name one', (t) => {
+  const { repo } = makeRepo(t);
+  assert.equal(run(repo, ['start', 'add a hello file'], 'lesson').status, 0);
+  const task = theTask(repo);
+  const log = fs.readFileSync(path.join(repo, '.git', 'flow', task.slug, 'writer.log'), 'utf8');
+  assert.doesNotMatch(log, /wiki/);
+  assert.doesNotMatch(getSection(task.text, 'Result'), /Wiki:/);
+});
