@@ -38,3 +38,11 @@ The user answered the form with GO. Approval recorded, ticket folder committed (
 ## 2026-12-10 step 1 done: docs first checks
 
 Changelog: 2.1.333 to 2.1.341 (2026-12-09), no hook failure change. Hooks page (read in part): `onFailure` on the hook object, from v2.1.295, values `continue` and `block`. With `block`, a hook that cannot start, times out, or exits with another non-zero code blocks as exit 2 does. With no `onFailure`, the action goes ahead. This agrees with H4 and with the stop rule of action 4 in the plan. Live tools: no tool of this change. Installed: Claude Code 2.1.316. Difference for the user: none with the plan; the default timeout is 600 s (Balaur sets 30 s). Baseline line "Changelogs and docs read" updated.
+
+## 2026-12-10 step 2 done: add the test file
+
+Commit `b549ace`: `tests/no-adapter.test.mjs` (new), `package.json` (the file at the end of the `test` script). `node --test tests/no-adapter.test.mjs`: 6 pass, "stopped with no adapter: 0 of 4". `npm test`: 374 pass, 0 fail. Hook file of this clone: `2c6c808c...` before and after. Mutation check (not committed): with `"onFailure": "block"` on the `PreToolUse` hook, action 4 and the count fail and the line says 1 of 4; `hooks.json` restored, no diff.
+
+## 2026-12-10 step 3 done: record the count
+
+`docs/baseline.md`: rows 102, 104, and 124 name their action of the test; one new row for the summary and action 4. `docs/research/register.md`: E-045 and E-017 `Decision` fields name ticket L-1 and the count; the E-017 deferral stays. `tests/writing.test.mjs`: 5 pass.

@@ -16,7 +16,7 @@ The gate guard keeps the gates Planned? and Shippable? safe from a push or an ap
 | session hook | Hook (Claude Code) | [hook.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/plugins/balaur/scripts/lib/hook.mjs) | Session start writes the hook file. | |
 | approve | CLI | [approve.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/plugins/balaur/scripts/lib/approve.mjs) | `gate-approve` records an approval from the `--answer` text. | |
 | hooks.json | Config | [hooks.json](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/plugins/balaur/hooks/hooks.json) | Wires the Claude Code hooks. It has no `onFailure`. | |
-| no-adapter test | Test | [no-adapter.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/tests/no-adapter.test.mjs) (new) | Runs the 4 actions in a temporary repository with no hook event. (unverified) | planned |
+| no-adapter test | Test | [no-adapter.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/tests/no-adapter.test.mjs) (new) | Runs the 4 actions in temporary repositories with no hook event, and prints the count. | done |
 
 ## Flow
 
@@ -29,6 +29,7 @@ The gate guard keeps the gates Planned? and Shippable? safe from a push or an ap
 
 - integration [guard.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/tests/guard.test.mjs): the deny and the `ask` with a Claude Code event
 - integration [pre-push.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/tests/pre-push.test.mjs): real pushes through the hook file in a temporary repository
+- integration [no-adapter.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-1-gates-without-claude-hook-test/tests/no-adapter.test.mjs): the 4 actions with no hook event, the control, and the count
 
 ## Terms
 

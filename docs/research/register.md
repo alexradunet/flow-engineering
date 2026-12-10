@@ -238,7 +238,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Checked: 2026-12-10
 - Recheck: volatile
 - Balaur: partly. `plugins/balaur/scripts/balaur.mjs` (lines 229 to 250) answers with a deny also when the guard throws at a push or an approval. But `plugins/balaur/hooks/hooks.json` (lines 20 to 26) sets no `onFailure`, so a hook process that does not start, or that passes the 30 s timeout, gives no deny. The hook file has the Claude Code format only, and `plugins/balaur/scripts/lib/guard.mjs` says that an approval command "gets `ask` in each folder and each mode of the guard": Codex CLI does not support `ask`.
-- Decision: deferred on 2026-12-10 (P1 of run 2026-12-10-2), until P4 of run 2026-12-10 reports.
+- Decision: deferred on 2026-12-10 (P1 of run 2026-12-10-2), until P4 of run 2026-12-10 reports. Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`). P1 of run 2026-12-10-2 can now be decided.
 - Status: active
 
 ### E-018 Subagents are not in the common set
@@ -609,7 +609,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Checked: 2026-12-10
 - Recheck: volatile
 - Balaur: one harness. Three parts hold only in Claude Code. The block of `--no-verify` and `core.hooksPath`, and the `ask` on `gate-approve`, are in the `PreToolUse` hook (`plugins/balaur/hooks/hooks.json`, lines 20 to 26; `plugins/balaur/scripts/lib/guard.mjs`, lines 2 to 3 and 417 to 427). Only a Claude Code hook writes the pre-push hook file: `docs/baseline.md` (line 104) says that a clone with no Claude Code session "has no hook file". `docs/baseline.md` (line 124) says that the agent can write "an approval that the user did not give".
-- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). No ticket yet.
+- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`).
 - Status: active
 
 ### E-046 A long instruction file adds cost and does not raise success
