@@ -30,3 +30,11 @@ Findings: `story.md` said that no run checked the gaps (stale after the baseline
 ## 2026-12-10 check: plan review 001
 
 Mode: attacker, 1 round. 2 blockers, 4 concerns, 3 nits. Both blockers resolved in `plan.md`: the stop rule of action 4 reads `onFailure: "block"`, and the clean Git environment covers the whole test process. Concerns: Preserve line and risk for the path of the user in a terminal, existing baseline rows linked, E-017 deferral kept, the `hooks.json`-only option rejected. Nits applied: "repository or wiki", the linked work tree layout, Check 1 runs the file alone. No round 2: no blocker is open. [evidence/plan-review-001.md](evidence/plan-review-001.md).
+
+## 2026-12-10 log: Planned? approved
+
+The user answered the form with GO. Approval recorded, ticket folder committed (`6aeac8c`). Phase: implement. Worktree and branch unchanged; baseline `ee04cda`.
+
+## 2026-12-10 step 1 done: docs first checks
+
+Changelog: 2.1.333 to 2.1.341 (2026-12-09), no hook failure change. Hooks page (read in part): `onFailure` on the hook object, from v2.1.295, values `continue` and `block`. With `block`, a hook that cannot start, times out, or exits with another non-zero code blocks as exit 2 does. With no `onFailure`, the action goes ahead. This agrees with H4 and with the stop rule of action 4 in the plan. Live tools: no tool of this change. Installed: Claude Code 2.1.316. Difference for the user: none with the plan; the default timeout is 600 s (Balaur sets 30 s). Baseline line "Changelogs and docs read" updated.
