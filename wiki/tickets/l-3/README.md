@@ -6,9 +6,9 @@ short: Remote wall, soft local gates
 item: ""
 workflow: full-v4
 phase: implement
-state: active
-next: Implement steps 1 to 3, then the branch rule steps
-waiting_on: ""
+state: waiting
+next: Correct the branch rule, then send the output of the next probe run
+waiting_on: "you: branch rule fix and probe run 2"
 branch: users/alex/L-3-terminal-only-gate-approval
 worktree: /home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval
 changes: []
@@ -23,12 +23,12 @@ updated: 2026-12-10
 
 ## Now
 
-- State: ▶️ active
+- State: ⏳ waiting
 - Phase: implement
 - Open gate: none
-- Next: Implement steps 1 to 3, then the branch rule steps
-- Waiting on: nobody
-- Done so far: Planned? approved (chat, through the driver session)
+- Next: Correct the branch rule, then send the output of the next probe run
+- Waiting on: you (branch rule fix and probe run 2)
+- Done so far: Check 2 run 1 failed: the probe push landed on main
 - Updated: 2026-12-10
 
 ## Files

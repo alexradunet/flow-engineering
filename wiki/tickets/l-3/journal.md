@@ -40,3 +40,27 @@ The driver session of this terminal reported: the 2 ask forms of this session (t
 ## 2026-12-10 decision: Planned? approved
 
 The answer of the user came as a chat message through the driver session, word for word: `approve planned`. Recorded with `gate-approve --method chat` against manifest `approvals/planned-001.json` (sha256 31212de64d73dd30475a15dcd80d9eaf45443b8e8283e22f698868464156732b). The 3 decisions take the recommended answer: version 0.8.0 and no paid eval; no stand-in count; a refused push of an empty commit proves the rule. The yes covers commits on the ticket branch and the free proof runs.
+
+## 2026-12-10 step 1 done: pull requests for this repository
+
+Commit 633a324. `wiki/balaur/config/repo.md`: `changeName: PR`. `balaur.mjs config --json --cwd <worktree>` shows `"changeName": "PR"`.
+
+## 2026-12-10 step 2 done: pins of the conformance test
+
+Commit 633a324. `tests/no-adapter.test.mjs`: actions 2, 3, and 4 named "not stopped locally, by design (the wall is the branch rule of the code host)", head comment and count message. Result: 7 of 7 pass, `stopped with no adapter: 1 of 4`. The hook file `<git common dir>/hooks/pre-push` has the same sha256 before and after (6b7886b1...).
+
+## 2026-12-10 step 3 done: the model in the docs
+
+Commit 21bba95. `docs/research/scope.md` ("Core rule", "Human gates"), `docs/research/register.md` (E-044, E-045), `docs/baseline.md` (head rows, row of `changeName: none`, the 2 gap rows, click-check 79). `npm test`: 376 of 376 pass. `nix flake check -L`: all checks passed (x86_64-linux).
+
+## 2026-12-10 problem: the probe push of Check 2 can release the ticket
+
+Cause: Check 2 of plan.md says `git commit --allow-empty` in the ticket worktree, then `git push origin HEAD:main`. HEAD is the ticket branch, so when the rule is missing or wrong, the push puts all L-3 commits on main before Shippable?. Fix: the user makes the empty commit on top of `origin/main` with `git commit-tree`, and pushes only that commit. Same observation (an empty commit to main, refused by the host), and a missing rule then lands only an empty commit. plan.md is not changed (approved); `review.md` names the change of the command.
+
+## 2026-12-10 check: adversarial review 001
+
+Blind reviewer (claude-sonnet-5-5) at head 21bba95, patch-id a28e81fa ([report](evidence/code-review-001.md)). 0 blockers, 4 concerns, 1 nit. Fixed in commit 109c323: the old core rule phrase in `docs/baseline.md` and the test comment; the flow change of this repository in the baseline; "Balaur does not check that the rule is set" in `scope.md`; the L-3 sentence moved to the end of the `changeName: none` row. Left for Close: the wiki page "Balaur gate guard" (lines 16, 34, 36). `npm test` 376 of 376; `stopped with no adapter: 1 of 4`; hook file unchanged.
+
+## 2026-12-10 problem: Check 2 run 1 failed, the probe push landed on main
+
+The driver session ran the probe after the user said that the ruleset is set (an ask form in the driver session, answer "Run the probe again yourself"). The push landed: remote main aace778 to e145cb0, an empty commit "L-3 wall probe" ([run 1](evidence/2026-12-10-check-2-run-1.md)). Cause: not known; no ruleset summary was pasted. Fix: the user corrects the rule; the driver session sends the output of the next probe run. Shippable? stays closed. The ticket branch must rebase on e145cb0 before its pull request.

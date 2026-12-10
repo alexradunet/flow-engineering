@@ -11,14 +11,14 @@ The local gates (Planned?, Shippable?, the git pre-push hook) record and check t
 
 | Component | Layer | File | Role | Change |
 |---|---|---|---|---|
-| repo config | Config | [repo.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/wiki/balaur/config/repo.md) | `changeName`: `PR`, `MR`, or `none` (push to main) | planned |
+| repo config | Config | [repo.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/wiki/balaur/config/repo.md) | `changeName`: `PR`, `MR`, or `none` (push to main) | done |
 | approveGate | Service | [approve.mjs](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/plugins/balaur/scripts/lib/approve.mjs:48) | Checks the form of the answer, and that the hash matches the manifest; writes the README record | |
 | guard | Hook | [guard.mjs](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/plugins/balaur/scripts/lib/guard.mjs:500) | PreToolUse: `ask` on gate-approve (line 500), deny of a push that skips the hooks (`preTool`, line 525) | |
 | pre-push | Git hook | [pre-push.mjs](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/plugins/balaur/scripts/lib/pre-push.mjs) | Checks the gates of each pushed commit | |
-| no-adapter test | Test | [no-adapter.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/tests/no-adapter.test.mjs:139) | The 4 actions with no adapter, and the count | planned |
-| scope | Docs | [scope.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/research/scope.md:25) | Rows "Core rule" and "Human gates" | planned |
-| host baseline | Docs | [baseline.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/baseline.md:125) | Known gaps of the gate guard | planned |
-| evidence register | Docs | [register.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/research/register.md:590) | Rows E-044 and E-045 | planned |
+| no-adapter test | Test | [no-adapter.test.mjs](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/tests/no-adapter.test.mjs:139) | The 4 actions with no adapter, and the count | done |
+| scope | Docs | [scope.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/research/scope.md:25) | Rows "Core rule" and "Human gates" | done |
+| host baseline | Docs | [baseline.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/baseline.md:125) | Known gaps of the gate guard | done |
+| evidence register | Docs | [register.md](/home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval/docs/research/register.md:590) | Rows E-044 and E-045 | done |
 
 ## Flow
 
