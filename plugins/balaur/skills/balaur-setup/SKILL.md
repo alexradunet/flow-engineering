@@ -135,7 +135,7 @@ Do not continue to step 7 while `<user>` remains in `repo.branchPattern`. `workt
 
 ### Step 7. Finish
 
-1. Run `install-hook` in each clone of the Checkouts rows on this machine (`--cwd "<path>"`). Report each exit 1 with its text. Do this also when no Claude Code session runs there.
+1. Run `install-hook` in each clone of the Checkouts rows on this machine (`--cwd "<path>"`). Report each exit 1 with its text. Do this also when no Claude Code session runs there. Use `<F>` of the installed plugin, not of a development checkout: the hook file names that folder.
 2. Run `doctor`. It must show no `fail` line.
 3. Offer the 🧩 Optional extras.
 4. Tell the user to commit the wiki: `git add wiki`, then `git commit`.

@@ -18,6 +18,8 @@ import { codeBinding } from '../plugins/balaur/scripts/lib/code-bind.mjs';
 // The tests read no Git config of the user or of the machine: a core.hooksPath there changes the state of the git pre-push hook file.
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_SYSTEM = '/dev/null';
+// A template folder of the user can hold a pre-push file, and `git init` copies it: the hook file tests then find the file of another tool.
+delete process.env.GIT_TEMPLATE_DIR;
 const cli = fileURLToPath(new URL('../plugins/balaur/scripts/balaur.mjs', import.meta.url));
 const templates = path.join(path.dirname(path.dirname(cli)), 'templates', 'config');
 const BRANCH = 'users/a/APP-7-doc-import';
