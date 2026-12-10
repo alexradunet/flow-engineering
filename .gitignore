@@ -10,6 +10,10 @@ __pycache__/
 dist/
 build/
 coverage/
+
+# Raw output of the skill ai-orchestration-research. The tracked result is in docs/research/.
+research_notes/
+reports/
 tests/evals/results/
 
 # Local credentials and authentication files.
