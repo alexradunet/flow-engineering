@@ -64,3 +64,23 @@ Blind reviewer (claude-sonnet-5-5) at head 21bba95, patch-id a28e81fa ([report](
 ## 2026-12-10 problem: Check 2 run 1 failed, the probe push landed on main
 
 The driver session ran the probe after the user said that the ruleset is set (an ask form in the driver session, answer "Run the probe again yourself"). The push landed: remote main aace778 to e145cb0, an empty commit "L-3 wall probe" ([run 1](evidence/2026-12-10-check-2-run-1.md)). Cause: not known; no ruleset summary was pasted. Fix: the user corrects the rule; the driver session sends the output of the next probe run. Shippable? stays closed. The ticket branch must rebase on e145cb0 before its pull request.
+
+## 2026-12-10 step 4 verified: branch rule on the code host
+
+Check 2 run 2, relayed by the driver session: GitHub refused the probe push with GH013 "Changes must be made through a pull request"; remote main stayed at e145cb0 ([run 2](evidence/2026-12-10-check-2-run-2.md)). The user gave no ruleset summary. Rebased the ticket branch on origin/main e145cb0 with no conflict; head b99e4dc. The commits changed names: 633a324 is a42c6df, 21bba95 is f10ffb9, 109c323 is adc8031. Check 1 at b99e4dc: 1 of 4, `npm test` 376 of 376 ([check 1](evidence/2026-12-10-check-1.md)). The hook file of this clone changed between test runs (6b7886b1 to 2c6c808c), not in a test run; cause not known.
+
+## 2026-12-10 check: cold read of review.md
+
+Findings: commit names after the rebase, Decision 1 asked about a probe that already ran, the risk ignored the flow change, "only a merged pull request changes main" disagreed with the limits, the docs change has a user impact, missing links. Changed: all of these in review.md; risk is now medium.
+
+## 2026-12-10 log: flake check at the rebased head
+
+`nix flake check -L` at b99e4dc: all checks passed (x86_64-linux; other systems omitted). `gate-open shippable` asked for a code review of head b99e4dc (patch-id f9f65206fabb), because code-review-001 covers 21bba95. Second blind review started.
+
+## 2026-12-10 check: adversarial review 002
+
+Blind reviewer (claude-sonnet-5-5) at head b99e4dc, patch-id f9f65206 ([report](evidence/code-review-002.md)). 0 blockers, 5 concerns, 2 nits. No code change: the wiki page "Balaur gate guard" and the E-017 note go to Close; the other concerns are answered in review.md **Findings**.
+
+## 2026-12-10 decision: Shippable? approved
+
+The answer of the user came as a chat message through the driver session, word for word: `approve shippable`. Recorded with `gate-approve --method chat` against manifest `approvals/shippable-001.json` (sha256 c4d18763dd350c32c3fb939a7b3e1fa5cac2b11a71194030fd850538083ad134), code head b99e4dc, patch-id f9f65206. Decision 1 (Check 2 with the safe probe): yes.

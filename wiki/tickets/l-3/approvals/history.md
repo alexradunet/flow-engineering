@@ -11,3 +11,18 @@
 - Answer of the user:
 
 > approve planned
+
+## 2026-12-10 Shippable? approved
+
+- Manifest: approvals/shippable-001.json sha256 c4d18763dd350c32c3fb939a7b3e1fa5cac2b11a71194030fd850538083ad134
+- Document: review.md sha256 f1aa8daa8d799982c27a5b59ce44b07879e6b8127b0f5f48fb1812866c81d9fc
+- Document: proof.md sha256 fc6a6f0816248838d537fb162ee5ca352fa0bfd91f395eddfa6c61d597d31e3a
+- Document: evidence/code-review-002.md sha256 cfa1a38cf207410c8427883346df5d6a17c39b646cd5325e6459fe1a405ef320
+- Document: outbox/change.draft.md sha256 98ec59158654c520870a93af19bb3df2cbaf510e156855eaed3ce566c1b2615a
+- Document: evidence/2026-12-10-check-1.md sha256 780a1db55a82e53a5ae4d8718e8af0683f7035cc34074babd5965ef44c1cd3c1
+- Document: evidence/2026-12-10-check-2-run-1.md sha256 dbb05c48e270bfda36bdafa5d246e1b1f1d8dfc9ce20a64bb7b1937d0dea1e2f
+- Document: evidence/2026-12-10-check-2-run-2.md sha256 c74b9d6522f61bba8c3f89bba5e4f8a8881e5169111cbc5ae3b4242c052ea065
+- Method: chat
+- Answer of the user:
+
+> approve shippable

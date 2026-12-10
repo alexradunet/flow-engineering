@@ -5,17 +5,17 @@ title: Remote wall, soft local gates
 short: Remote wall, soft local gates
 item: ""
 workflow: full-v4
-phase: implement
+phase: review
 state: waiting
-next: Correct the branch rule, then send the output of the next probe run
-waiting_on: "you: branch rule fix and probe run 2"
+next: Open the pull request and paste its URL; merge it in the web UI
+waiting_on: "you: open and merge the pull request"
 branch: users/alex/L-3-terminal-only-gate-approval
 worktree: /home/alex/Projects/forge-engineering.worktrees/l-3-terminal-only-gate-approval
 changes: []
 people: []
 gates:
   - { name: Planned?, doc: plan.md, need: required, status: approved, date: 2026-12-10, manifest: approvals/planned-001.json, hash: 31212de64d73dd30475a15dcd80d9eaf45443b8e8283e22f698868464156732b }
-  - { name: Shippable?, doc: review.md, need: required, status: todo }
+  - { name: Shippable?, doc: review.md, need: required, status: approved, date: 2026-12-10, manifest: approvals/shippable-001.json, hash: c4d18763dd350c32c3fb939a7b3e1fa5cac2b11a71194030fd850538083ad134 }
   - { name: Learned?, doc: close.md, need: required, status: todo }
 updated: 2026-12-10
 ---
@@ -24,11 +24,11 @@ updated: 2026-12-10
 ## Now
 
 - State: ⏳ waiting
-- Phase: implement
+- Phase: review
 - Open gate: none
-- Next: Correct the branch rule, then send the output of the next probe run
-- Waiting on: you (branch rule fix and probe run 2)
-- Done so far: Check 2 run 1 failed: the probe push landed on main
+- Next: Open the pull request and paste its URL; merge it in the web UI
+- Waiting on: you (open and merge the pull request)
+- Done so far: Shippable? approved (chat, through the driver session); branch pushed
 - Updated: 2026-12-10
 
 ## Files
