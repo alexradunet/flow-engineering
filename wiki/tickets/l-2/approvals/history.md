@@ -1,0 +1,13 @@
+# Approval history (L-2)
+
+## 2026-12-10 Planned? approved
+
+- Manifest: approvals/planned-001.json sha256 852bc6d9a9f5b006e90d1ad1d8a1c6f2146a898705e3b7a1c1142f2f361eed78
+- Document: story.md sha256 dfa2cd18ae0dd09611446ce0c9d92aca45a169a206c2170c9db5a9186b835ace
+- Document: plan.md sha256 409553c7ced0f5493d95364a0bfe34774f5706afec3fa00f4ae1e244ca42f024
+- Document: evidence/2026-12-10-baseline-1.md sha256 e13941d8deb57a29ebe6a73611d06a9e73c8637a05f9f3cb8c67ab32a58ab7c9
+- Document: evidence/plan-review-001.md sha256 41d38d3e95e33ca453d8a08ce2fe6cc2c50ea18d2266dfed5ff67f5a9d0d686f
+- Method: form
+- Answer of the user:
+
+> approve
