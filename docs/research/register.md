@@ -595,7 +595,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Sources: [Zhong et al., ImpossibleBench, 2025-10-23](https://arxiv.org/html/2510.20270v1) (independent, full); [Dhuri, 2026-11-20](https://arxiv.org/abs/2611.27112) (independent, abstract); [Tsuchida et al., 2026-11-03](https://arxiv.org/abs/2611.04367) (independent, abstract); [Claude Code best practices, read 2026-12-10](https://code.claude.com/docs/en/best-practices) (vendor, full)
 - Checked: 2026-12-10
 - Recheck: stable
-- Balaur: follows. The push check is a git pre-push hook that reads the pushed commit (`plugins/balaur/scripts/lib/pre-push.mjs`, lines 1 to 9), and the CLI refuses a gate with failed checks (`plugins/balaur/scripts/lib/gate-open.mjs`).
+- Balaur: follows. The push check is a git pre-push hook that reads the pushed commit (`plugins/balaur/scripts/lib/pre-push.mjs`, lines 1 to 9), and the CLI refuses a gate with failed checks (`plugins/balaur/scripts/lib/gate-open.mjs`). Ticket L-3: these local mechanisms run with the rights of the caller, so the mechanism outside the model is the branch rule of the code host, and the merge of a pull request by the user (`docs/research/scope.md`, "Core rule").
 - Decision: none
 - Status: active
 
@@ -609,7 +609,7 @@ No source measured these questions. A measurement of our own has the most value 
 - Checked: 2026-12-10
 - Recheck: volatile
 - Balaur: one harness. Three parts hold only in Claude Code. The block of `--no-verify` and `core.hooksPath`, and the `ask` on `gate-approve`, are in the `PreToolUse` hook (`plugins/balaur/hooks/hooks.json`, lines 20 to 26; `plugins/balaur/scripts/lib/guard.mjs`, lines 2 to 3 and 417 to 427). Only a Claude Code hook writes the pre-push hook file: `docs/baseline.md` (line 104) says that a clone with no Claude Code session "has no hook file". `docs/baseline.md` (line 124) says that the agent can write "an approval that the user did not give".
-- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`). Ticket L-2 (Balaur 0.8.0): `balaur.mjs install-hook` writes the hook file with no adapter, so 1 of 4. The bypass of this row (`--no-verify`, action 2) stays open.
+- Decision: accepted on 2026-12-10 (P4 of run 2026-12-10). Ticket L-1: 0 of 4 stopped with no adapter (`tests/no-adapter.test.mjs`). Ticket L-2 (Balaur 0.8.0): `balaur.mjs install-hook` writes the hook file with no adapter, so 1 of 4. The bypass of this row (`--no-verify`, action 2) stays open. Ticket L-3: actions 2, 3, and 4 are not stopped locally, by design. The hard gate is the branch rule of the code host and a pull request that the user merges (`docs/research/scope.md`, "Core rule"). Limits: the token of the user can merge a pull request through the host API and can change the branch rule, and branch protection depends on the price plan of the host.
 - Status: active
 
 ### E-046 A long instruction file adds cost and does not raise success

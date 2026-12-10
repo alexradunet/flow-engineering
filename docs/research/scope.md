@@ -22,9 +22,9 @@ Change this page when a decision changes. The skill reads it at the start of eac
 | Topic | Decision |
 |---|---|
 | Direction | Balaur becomes a personal orchestration platform for the 4 harnesses. It keeps tickets, gates, and the wiki. |
-| Core rule | Neutral core, thin adapters. All logic and all enforcement are in the CLI, plain files, and git hooks. An adapter adds only comfort. No gate depends on an adapter. |
+| Core rule | Neutral core, thin adapters. All logic is in the CLI, plain files, and git hooks. An adapter adds only comfort. The hard gate is the branch rule of the code host: a protected main branch, and a pull request that the user merges in the web UI. The local gates (the CLI checks and the git pre-push hook) run with the rights of the caller, so they guard against mistakes, not against an agent with the rights of the user (ticket L-3, E-045). With no adapter, the local gates stop 1 of 4 risky actions (`tests/no-adapter.test.mjs`). Limits: the token of the user can merge a pull request through the host API, and can change or delete the branch rule; branch protection depends on the price plan of the code host. |
 | Harness role | Any harness, any step. A ticket can stop in one harness and continue in a different one. All state is in files and git. |
-| Human gates | 2 mandatory gates: plan approval before implementation, and ship approval before push. |
+| Human gates | 2 mandatory gates: plan approval before implementation, and ship approval before push. The last human step is the merge of the pull request by the user in the web UI. The user reads the code diff of the pull request, because a local approval record can be forged (ticket L-3). |
 | Session model | A fresh session for each phase (research, plan, implementation, review), with a short handoff file. |
 | Autonomy | Code work runs headless in its worktree after plan approval. Infra and system config work runs attended. |
 | Parallelism | 2 to 4 tickets in parallel. The board is a terminal command outside any harness. |
