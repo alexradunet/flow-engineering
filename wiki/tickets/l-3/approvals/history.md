@@ -26,3 +26,12 @@
 - Answer of the user:
 
 > approve shippable
+
+## 2026-12-10 Learned? approved
+
+- Manifest: approvals/learned-001.json sha256 43f097ac84132b38cdcd98ca9ce3776f1cf184146a6fabfc90e263f8e389b613
+- Document: close.md sha256 7c5e4c9f77f67dd333d843e65ea11e0e1a94c89809faa91328a011cc93e70a58
+- Method: chat
+- Answer of the user:
+
+> approve learned

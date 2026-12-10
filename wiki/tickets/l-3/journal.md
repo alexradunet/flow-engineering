@@ -84,3 +84,19 @@ Blind reviewer (claude-sonnet-5-5) at head b99e4dc, patch-id f9f65206 ([report](
 ## 2026-12-10 decision: Shippable? approved
 
 The answer of the user came as a chat message through the driver session, word for word: `approve shippable`. Recorded with `gate-approve --method chat` against manifest `approvals/shippable-001.json` (sha256 c4d18763dd350c32c3fb939a7b3e1fa5cac2b11a71194030fd850538083ad134), code head b99e4dc, patch-id f9f65206. Decision 1 (Check 2 with the safe probe): yes.
+
+## 2026-12-10 log: ticket branch pushed
+
+Commit ae34737 (ticket folder). `git push -u origin users/alex/L-3-terminal-only-gate-approval`: new branch on origin; the git pre-push hook allowed it. This push is the control of Check 2: a push of a branch that is not main lands. The user opens the pull request.
+
+## 2026-12-10 log: pull request merged
+
+The driver session relayed: the user said "merged". `git fetch`: origin/main is 5f91fcd "Merge pull request #7 from alexradunet/users/alex/L-3-terminal-only-gate-approval", parents e145cb0 and ae34737 (a merge commit, not a squash). URL from the merge commit: https://github.com/alexradunet/forge-engineering/pull/7. The user pasted no URL. The driver changed the nix line of the description to "passed on the current head for x86_64-linux" before it gave the text to the user; the text that the user pasted is not seen. Close started; close.md written. The E-017 note moves to a follow-up: `register.md` is code for the Close push.
+
+## 2026-12-10 check: cold read of close.md
+
+Findings: the link to the gate guard page broke from the ticket folder, the evidence of the claims had no links, designs B and C had no meaning, and "hard gate" did not say against what. Changed: links to the pull request, the spike, the baseline, run 1 and run 2, scope.md, config.mjs, and the register; B and C defined; the Result line says that the wall holds against a local bypass, not against the token of the user. The link in **Ticket summary** stays `../gate-guard/...`, because that text goes to `wiki/tickets/l-3.md`.
+
+## 2026-12-10 decision: Learned? approved
+
+The answer of the user came as a chat message through the driver session, word for word: `approve learned`. Recorded with `gate-approve --method chat` against manifest `approvals/learned-001.json` (sha256 43f097ac84132b38cdcd98ca9ce3776f1cf184146a6fabfc90e263f8e389b613). Worktree cleanup: yes (the answer has no "no cleanup"). Wiki: updated `gate-guard/balaur-gate-guard.md`, `index.md`, and `log.md`; `tickets/l-3.md` comes with the Close commit.
