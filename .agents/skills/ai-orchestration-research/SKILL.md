@@ -1,13 +1,13 @@
 ---
 name: ai-orchestration-research
-description: Recurrent, evidence-based research on harness-agnostic AI orchestration for agentic engineering, for the maintainers of Balaur. It finds what changed since the last run, updates the evidence register in docs/research, compares each claim with the Balaur code, and proposes at most 5 changes that the user can turn into tickets. Use when asked to "run the orchestration research", "research update", "refresh the evidence", "what is new in agent orchestration", "is Balaur still in line with the research", "check the evidence for X", "seed the evidence register", or before a design decision about orchestration, gates, review, sessions, or harness adapters.
+description: Recurrent, evidence-based research on harness-agnostic AI orchestration for agentic engineering, for the maintainers of Flow. It finds what changed since the last run, updates the evidence register in docs/research, compares each claim with the Flow code, and proposes at most 5 changes that the user can turn into tickets. Use when asked to "run the orchestration research", "research update", "refresh the evidence", "what is new in agent orchestration", "is Flow still in line with the research", "check the evidence for X", "seed the evidence register", or before a design decision about orchestration, gates, review, sessions, or harness adapters.
 ---
 
 # 🔬 AI orchestration research
 
-This skill keeps Balaur in line with the measured evidence on agent orchestration. The field changes each month, so one research report gets old fast. A register of claims with dates and grades lets each run do only the new work, and lets you see which Balaur part rests on which evidence.
+This skill keeps Flow in line with the measured evidence on agent orchestration. The field changes each month, so one research report gets old fast. A register of claims with dates and grades lets each run do only the new work, and lets you see which Flow part rests on which evidence.
 
-All paths are relative to the repository root. The skill is for the maintainers of this repository. It is not a part of the plugin in `plugins/balaur/`.
+All paths are relative to the repository root. The skill is for the maintainers of this repository. It is not a part of the tool in `flow/`.
 
 ## 📁 Files
 
@@ -21,7 +21,7 @@ All paths are relative to the repository root. The skill is for the maintainers 
 
 A second run on the same day has the run name `<date>-2`: the report is `runs/<date>-2.md`, the notes folder is `research_notes/<date>-2/`, and the register says `Last run: <date>-2 (<mode>)`. Name a proposal with its run, for example "P1 of run 2026-12-10-2", because each run starts its proposals at P1.
 
-The no-dash test of the repository reads all files in `docs/`. Write no em dash, no en dash, and no double hyphen with spaces in these files. When a source title has a dash, replace the dash with a colon. Write a command flag in inline code, because the test does not read inline code.
+Write these files in short, plain sentences. Write no em dash, no en dash, and no double hyphen with spaces. When a source title has a dash, replace the dash with a colon.
 
 ## 🎚️ Modes
 
@@ -32,7 +32,7 @@ Select the mode from the request. Say the mode and its size in your first line, 
 | `delta` | The default when the register exists | All tracks: sources newer than the last run, and the rows that are due for a new check | About 15 page reads for each track |
 | `track <name>` | The user names one track or one topic | One track, same rules as `delta` | About 15 page reads |
 | `full` | No register exists, or the user asks for a full run | All tracks, no date window | Large. Ask the user before you start. |
-| `seed` | No register exists, and notes of an earlier research exist | Build the register and the watchlist from those notes. Read no web page. | Medium: it reads all notes and the plugin |
+| `seed` | No register exists, and notes of an earlier research exist | Build the register and the watchlist from those notes. Read no web page. | Medium: it reads all notes and the Flow code |
 
 The date window of `delta` starts at the `Last run` date of the register. The user can give a different window, for example "the last 14 days".
 
@@ -70,7 +70,7 @@ List the rows that are due for a new check:
 - each `stable` row with a `Checked` date older than 90 days
 - each row whose grade is limited by a source that was read only as `abstract` or `snippet`: a full read can raise or correct it
 
-When the due list is longer than the page budget of the run, take first the rows that a Balaur part or an open proposal rests on.
+When the due list is longer than the page budget of the run, take first the rows that a Flow part or an open proposal rests on.
 
 ### 2. Research each track
 
@@ -83,7 +83,7 @@ For each track:
 1. Read the watchlist sources of the track first. They are where a change is most probable.
 2. Search for new work in the date window.
 3. Check again each due row of the track against its source.
-4. Search for evidence against the rows that Balaur follows. A register that collects only agreement is not evidence-based.
+4. Search for evidence against the rows that Flow follows. A register that collects only agreement is not evidence-based.
 5. Write the notes to `research_notes/<date>/<track>.md`. Start the file with a `## Summary` of at most 30 lines, so that the main session can read the summary and not the full file. Give each fact its URL, its date, its source label, and its read label.
 
 When the watchlist and the search show nothing new for a track, stop that track and record "no change". Do not fill the page budget for its own sake.
@@ -94,24 +94,24 @@ Add a row for a new claim. Change the grade or the claim of a row when the evide
 
 A row ID is the next free number. Never use an ID again.
 
-When a question matters for Balaur and no source measured it, add it to the section `## Open questions` of the register, and not to a row. Remove it when a source answers it. These questions are where a measurement of our own has the most value.
+When a question matters for Flow and no source measured it, add it to the section `## Open questions` of the register, and not to a row. Remove it when a source answers it. These questions are where a measurement of our own has the most value.
 
-Keep the register small enough to read in full at each run: about 80 active rows. Merge rows that state the same claim. When the register is over the limit, move rows to `docs/research/register-archive.md` in this order: superseded rows, then `not applicable` rows, then grade D rows that no Balaur part, proposal, or decision rests on.
+Keep the register small enough to read in full at each run: about 80 active rows. Merge rows that state the same claim. When the register is over the limit, move rows to `docs/research/register-archive.md` in this order: superseded rows, then `not applicable` rows, then grade D rows that no Flow part, proposal, or decision rests on.
 
 ### 4. Compare with the code
 
-For each row that is new or changed, find the Balaur part that the claim touches: a skill, a hook, a script, a template, a rule in `plugins/balaur/context/`, or a rule in `AGENTS.md`. Read the file before you write the status. Do not write the status from your memory of what Balaur does, because Balaur changes often.
+For each row that is new or changed, find the Flow part that the claim touches: a step or a prompt in `flow/flow.mjs`, a rule in `docs/flow.md`, or a rule in `AGENTS.md`. Read the file before you write the status. Do not write the status from your memory of what Flow does, because Flow changes.
 
 | Status | Meaning |
 |---|---|
-| `follows` | Balaur does what the evidence supports, in a way that does not depend on one harness. |
-| `one harness` | Balaur does it, but only through a feature of one harness (for example a Claude Code hook). |
-| `partly` | Balaur does a part of it. |
-| `differs` | Balaur does something that the evidence is against. |
-| `no part` | Balaur has nothing for this claim. |
+| `follows` | Flow does what the evidence supports, in a way that does not depend on one harness. |
+| `one harness` | Flow does it, but only through a feature of one harness (for example a flag of one harness command). |
+| `partly` | Flow does a part of it. |
+| `differs` | Flow does something that the evidence is against. |
+| `no part` | Flow has nothing for this claim. |
 | `not applicable` | The claim does not apply to the scope of the owner. |
 
-Use `one harness` only when Balaur does the full claim in one harness. When Balaur does only a part, write `partly`, and name the harness limit in the line.
+Use `one harness` only when Flow does the full claim in one harness. When Flow does only a part, write `partly`, and name the harness limit in the line.
 
 Give the file path and a short quote from the file with the status, so that a reader can check it. A quote stays correct longer than a line number.
 
@@ -134,23 +134,20 @@ Write the report with the template below. The brief at the top is for a reader w
 
 Show the proposals and ask which ones to accept. Use the ask tool of your harness, with one option for each proposal. When the harness has no ask tool, print the numbered list and wait for the answer. Record each answer in the report and in the `Decision` field of the register row: `accepted`, `declined` with the reason, or `deferred`.
 
-### 8. Start a ticket for each accepted proposal
+### 8. Start a Flow task for each accepted proposal
 
-Balaur keeps one ticket for each session, so this session does not do the ticket work. For each accepted proposal:
+This session does not do the work of a proposal. For each accepted proposal:
 
-1. Check that `wiki/balaur/config` exists. When it does not exist, tell the user to say "set up balaur" first.
-2. Write the ticket seed: `New local ticket: <goal in one sentence>. Source: docs/research/runs/<date>.md, proposal P<n>. Evidence rows: E-<n>, E-<n>. Proof after the change: <measurement>.`
-3. Give the user one start command for a new session with the seed as its first prompt. The host table of Balaur (verb `host.spawn`) gives the command form for the harness. When the session has no Balaur host table, give the seed as text to paste into a new session.
-4. Write the ticket key into the `Decision` field when the user gives it.
-
-A ticket that changes Balaur still does the 5 docs checks of `AGENTS.md`. This research does not replace them.
+1. Write the task text: `<goal in one sentence>. Source: docs/research/runs/<date>.md, proposal P<n>. Evidence rows: E-<n>, E-<n>. Proof after the change: <measurement>.`
+2. Give the user one command for it: `flow start "<task text>"` for small and clear work, or `flow design "<task text>"` for large or unclear work.
+3. Write the task name into the `Decision` field when the user gives it.
 
 ### 9. Close the run
 
-1. Set `Last run` and `Next run` at the top of the register. The default interval is 30 days. Use 14 days after a seed, after a target change, or when a volatile row that Balaur follows changed in this run.
+1. Set `Last run` and `Next run` at the top of the register. The default interval is 30 days. Use 14 days after a seed, after a target change, or when a volatile row that Flow follows changed in this run.
 2. Update the watchlist. Add a place only when new work appears there again and again (a changelog, a leaderboard, a blog, a search query). One paper is not a watchlist entry: its URL is in its register row. Remove a place that is dead. Keep at most 8 places for each track, because the run reads them all. The `portability` track can have 2 places for each target harness and 4 more, because each harness has its own documentation and changelog. Each track section is a table with the columns `Source`, `Type`, `Rows`, and `Why`.
-3. Run `node --test tests/writing.test.mjs` and correct each hit in `docs/research/`.
-4. Give the user a Markdown link to the run report and the list of changed files. Do not commit unless the user asks: a push of `main` is a release.
+3. Read the files that you changed in `docs/research/` one more time, and correct each dash and each broken link.
+4. Give the user a Markdown link to the run report and the list of changed files. Do not commit unless the user asks: a change of `main` needs a pull request.
 
 ## ⚖️ Research rules
 
@@ -187,11 +184,11 @@ Targets: Claude Code, Codex CLI, OpenCode, Pi
 
 (intro)
 
-Counts: 61 active rows. Track: ... Grade: ... Balaur status: ...
+Counts: 61 active rows. Track: ... Grade: ... Flow status: ...
 
 ## Open questions
 
-- Does a ticket that stops in one harness continue in a different one with no repair of state? No source measured it.
+- Does a task that stops in one harness continue in a different one with no repair of state? No source measured it.
 
 ## Track: patterns
 ```
@@ -208,10 +205,12 @@ One row:
 - Sources: [Author or site, 2026-11-25](https://example.org/paper) (independent, full); [Second source, 2026-10-07](https://example.org/b) (independent, abstract)
 - Checked: 2026-12-10
 - Recheck: stable
-- Balaur: differs. `plugins/balaur/skills/agents/SKILL.md` says "start one implementer session for each ticket".
+- Flow: follows. `flow/flow.mjs` says "One writer for each task".
 - Decision: none
 - Status: active
 ```
+
+A row from before 2026-12-10 can have a line `Balaur:`. It compares the claim with the Balaur plugin, which this repository held until that day. Replace it with a `Flow:` line when you check the row.
 
 `Recheck` is `volatile` for a claim about a product feature, a leaderboard, a standard, a survey, or the state of a project. It is `stable` for a study result.
 
@@ -222,13 +221,13 @@ One row:
 
 ## Brief
 
-At most 5 lines: what changed, what it means for Balaur, and the number of proposals.
+At most 5 lines: what changed, what it means for Flow, and the number of proposals.
 
 Run data: the mode, the count of page reads, and the pages that did not load.
 
 ## Evidence changes
 
-| Row | Change | Grade | Balaur | Source |
+| Row | Change | Grade | Flow | Source |
 |---|---|---|---|---|
 
 ## Synthesis
@@ -268,7 +267,7 @@ The date, and the rows to look at first.
 Use this mode once, when research notes exist and the register does not. The user gives the folder of the notes.
 
 1. Do step 1 for `scope.md`.
-2. Read each note file. When the harness has subagents, one subagent can read each note file, with the row format and the grade table in its brief. Make one register row for each claim that Balaur can act on. Skip background facts. Set the track for each claim, not for each file: one note file can feed several tracks.
+2. Read each note file. When the harness has subagents, one subagent can read each note file, with the row format and the grade table in its brief. Make one register row for each claim that Flow can act on. Skip background facts. Set the track for each claim, not for each file: one note file can feed several tracks.
 3. Keep the grade honest: a claim that the notes mark as read from an abstract or a snippet does not count toward A or B. `Checked` is the date on which the notes read the source.
 4. Build `sources.md` with the rule of step 9.
 5. Do steps 4 to 9 of a run. In the report of a seed, "Evidence changes" gives the row counts for each track, grade, and status, and lists only the rows with the status `differs`, `one harness`, `partly`, or `no part`.
