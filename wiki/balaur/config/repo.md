@@ -1,5 +1,5 @@
 ---
-changeName: none
+changeName: PR
 branchPattern: users/alex/{KEY}-{slug}
 baseBranch: main
 ---

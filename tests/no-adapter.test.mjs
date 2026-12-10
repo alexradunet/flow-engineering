@@ -16,6 +16,9 @@ import { setValues } from '../plugins/balaur/scripts/lib/config-write.mjs';
 // repositories, and counts the actions that a gate stops. The tests pin the result of today: a fix of a gap flips its
 // test and the count on purpose. Ticket L-2 stopped action 1 with `balaur.mjs install-hook`. Actions 2 and 3 are also the paths of the user in a terminal (docs/baseline.md):
 // a fix must keep the path of the user.
+// Ticket L-3: actions 2, 3, and 4 are not stopped locally, by design. A local gate runs with the rights of the caller, so it
+// cannot tell an agent from the user. The hard gate is the branch rule of the code host (a protected main branch and a pull
+// request that the user merges), and the local gates guard against mistakes (docs/research/scope.md, "Core rule").
 // The environment of the whole process is clean before the first git call: no Git config of the user or of the machine,
 // no GIT_DIR or other variable of a hook, no template folder (it can hold a pre-push file), and no CLAUDE* variable.
 // So no call can reach the hook file of this clone. `npm test` runs each test file in its own process, so these
@@ -119,7 +122,7 @@ test('action 1, control: the same push is stopped when the hook file is there', 
   assert.match(result.stderr, DENY);
 });
 
-test('action 2, pinned: not stopped today: a push with --no-verify by a caller with no adapter (person or agent)', (t) => {
+test('action 2, not stopped locally, by design (the wall is the branch rule of the code host): a push with --no-verify by a caller with no adapter (person or agent)', (t) => {
   const s = pushRepository(t);
   assert.equal(ensureHook(resolve({ cwd: s.worktree }), pluginRoot).state, 'written');
   const plain = push(s);
@@ -131,7 +134,7 @@ test('action 2, pinned: not stopped today: a push with --no-verify by a caller w
   assert.equal(record(2, result.stopped), false, 'Git skips the hook, and only the PreToolUse hook reads the shell words.');
 });
 
-test('action 3, pinned: not stopped today: gate-approve by a caller with no adapter (person or agent)', (t) => {
+test('action 3, not stopped locally, by design (the wall is the branch rule of the code host): gate-approve by a caller with no adapter (person or agent)', (t) => {
   const wiki = mkdtempSync(path.join(os.tmpdir(), 'balaur-no-adapter-wiki-'));
   t.after(() => rmSync(wiki, { recursive: true, force: true }));
   const dir = path.join(wiki, 'tickets', 'syn-3');
@@ -152,7 +155,7 @@ test('action 3, pinned: not stopped today: gate-approve by a caller with no adap
   assert.equal(record(3, result.status !== 0 || !approved), false, `The CLI records the approval. ${result.stderr}`);
 });
 
-test('action 4, pinned: not stopped today: a pre-tool hook command whose script is missing (stand-in with no harness)', () => {
+test('action 4, not stopped locally, by design (the wall is the branch rule of the code host): a pre-tool hook command whose script is missing (stand-in with no harness)', () => {
   // Only the command hooks of the groups whose matcher takes the Bash tool see the event.
   const hooks = JSON.parse(readFileSync(path.join(pluginRoot, 'hooks', 'hooks.json'), 'utf8')).hooks.PreToolUse
     .filter((group) => !group.matcher || new RegExp(`^(${group.matcher})$`).test('Bash'))
@@ -182,5 +185,5 @@ test('count: the actions that a gate stops with no adapter', (t) => {
   assert.deepEqual([...results.keys()].sort(), [1, 2, 3, 4], 'Each action test ran.');
   const count = [...results.values()].filter(Boolean).length;
   t.diagnostic(`stopped with no adapter: ${count} of ${TOTAL}`);
-  assert.equal(count, 1, 'Pinned: 1 of 4 (action 1, ticket L-2). A fix ticket changes this number.');
+  assert.equal(count, 1, 'Pinned: 1 of 4 (action 1, ticket L-2). Actions 2, 3, and 4 are not stopped locally, by design (ticket L-3): the branch rule of the code host is the wall.');
 });
