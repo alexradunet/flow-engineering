@@ -8,7 +8,7 @@ Change this page when a decision changes. The skill reads it at the start of eac
 
 | Item | Value |
 |---|---|
-| Tool | Flow (`flow/flow.mjs`, [docs/flow.md](../flow.md)). The Balaur plugin was removed on 2026-12-10. |
+| Tool | Flow (the skill folder `.agents/skills/flow`, [docs/flow.md](../flow.md)). The Balaur plugin was removed on 2026-12-10. Since 2026-12-11, Flow is a skill and starts no agent. |
 | Harnesses | Claude Code, Codex CLI, OpenCode, Pi. Mistral Vibe was a target until 2026-12-10 and is dropped for now. |
 | Model providers | Anthropic (Claude), OpenAI (through Codex CLI), Mistral, local models. No Google. |
 | Work types | Changes in existing code, new projects, infra and system config, research and writing |
@@ -20,9 +20,11 @@ Change this page when a decision changes. The skill reads it at the start of eac
 | Direction | One simple tool that fits in the mind of one developer. Prefer the smallest design that gives most of the value. |
 | Model | The files are the elephant, and each agent is a goldfish (the Elephant-Goldfish model of Dave Rensin). The task file and the wiki remember, and each agent run starts fresh. |
 | Gates | The merge of the pull request is the last human gate. Large work has one more: the owner approves the design before the build. The hard gate is the branch rule of the code host. |
-| Harness role | Any harness, any step. All state is in files and git. |
-| Autonomy | Code work runs headless in its worktree. Work where a wrong change can break the machine runs in a session that the owner watches. |
-| Review | One review by a fresh agent, which reports findings and does not change code. The same model in a fresh context by default, and a different model only when it is as strong as the writer. |
+| Form | Only open standards: one Agent Skills folder and a block in `AGENTS.md`. No code and no instruction for one harness. A script in the skill holds the order of the steps, each commit, the check, and the push. |
+| Harness role | Any harness, any step. All state is in files and git. The session of the owner is the agent. |
+| Capabilities | Tickets, code host, memory, and fresh reader are actions with no fixed tool. Each repository records which backend, and each session works out how to reach it. Flow ships no backend. |
+| Autonomy | Code work runs in a session, on a branch in the checkout. A run with nobody at the keyboard is the headless mode of the harness, and Flow does not know it. Work where a wrong change can break the machine is not for Flow. |
+| Review | One review by a fresh reader, which reports findings and does not change code. The harness picks the way: a sub-agent with a new context, a new process, or a new session of the owner. |
 | Memory | A wiki in each repository. An agent reads it before the work and can add 1 lesson in the same pull request. The merge of the owner is the filter. |
 | Pace | One piece of work at a time, short texts, and few questions to the owner. |
 

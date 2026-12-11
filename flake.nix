@@ -1,10 +1,10 @@
 # Flow, as a flake for NixOS and Nix users.
 #
-#   packages.default     the command `flow` (flow/flow.mjs)
+#   packages.default     the skill folder, below share/agent-skills/flow
 #   overlays.default     adds `pkgs.flow-engineering`
-#   checks.default       the tests, and the packaged command prints its help
+#   checks.default       the tests, and the packaged script prints its help
 #
-# Without Nix, run the script with node (README.md).
+# Without Nix, copy the folder .agents/skills/flow (README.md).
 {
   description = "flow: one task, one branch, one pull request";
 
@@ -21,22 +21,14 @@
       ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
+      # Flow is a skill, not a command. The package is the folder that a user copies or links into a
+      # repository as .agents/skills/flow. The agent of a session runs its script with node.
       package =
-        {
-          writeShellApplication,
-          nodejs,
-          gitMinimal,
-        }:
-        writeShellApplication {
-          name = "flow";
-          # The script has no dependency. It runs git, and it starts the harness commands
-          # (for example `claude` or `pi`) that are on the PATH of the user.
-          runtimeInputs = [
-            nodejs
-            gitMinimal
-          ];
-          text = ''exec node ${./flow/flow.mjs} "$@"'';
-        };
+        { runCommand }:
+        runCommand "flow-skill" { } ''
+          mkdir -p $out/share/agent-skills
+          cp -r ${./.agents/skills/flow} $out/share/agent-skills/flow
+        '';
     in
     {
       overlays.default = final: _prev: { flow-engineering = final.callPackage package { }; };
@@ -61,8 +53,9 @@
               export HOME=$TMPDIR
               node --version
               node --test tests/flow.test.mjs
-              ${self.packages.${pkgs.system}.default}/bin/flow | grep -q 'one task = one branch = one pull request'
-              ${self.packages.${pkgs.system}.default}/bin/flow --version | grep -q '^flow [0-9]'
+              script=${self.packages.${pkgs.system}.default}/share/agent-skills/flow/scripts/flow.mjs
+              node $script | grep -q 'one task = one branch = one pull request'
+              node $script --version | grep -q '^flow [0-9]'
               touch $out
             '';
       });

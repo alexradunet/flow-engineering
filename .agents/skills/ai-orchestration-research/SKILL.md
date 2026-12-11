@@ -100,7 +100,7 @@ Keep the register small enough to read in full at each run: about 80 active rows
 
 ### 4. Compare with the code
 
-For each row that is new or changed, find the Flow part that the claim touches: a step or a prompt in `flow/flow.mjs`, a rule in `docs/flow.md`, or a rule in `AGENTS.md`. Read the file before you write the status. Do not write the status from your memory of what Flow does, because Flow changes.
+For each row that is new or changed, find the Flow part that the claim touches: a step or a job in `.agents/skills/flow/scripts/flow.mjs`, a rule in `.agents/skills/flow/SKILL.md`, a rule in `docs/flow.md`, or a rule in `AGENTS.md`. Read the file before you write the status. Do not write the status from your memory of what Flow does, because Flow changes.
 
 | Status | Meaning |
 |---|---|
@@ -205,7 +205,7 @@ One row:
 - Sources: [Author or site, 2026-11-25](https://example.org/paper) (independent, full); [Second source, 2026-10-07](https://example.org/b) (independent, abstract)
 - Checked: 2026-12-10
 - Recheck: stable
-- Flow: follows. `flow/flow.mjs` says "One writer for each task".
+- Flow: follows. `docs/flow.md` says "One writer for each task".
 - Decision: none
 - Status: active
 ```

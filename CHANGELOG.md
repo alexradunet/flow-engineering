@@ -4,9 +4,37 @@ Each change that a user of Flow sees is in this file. The format is [Keep a Chan
 
 ## [Unreleased]
 
+The next release is 0.1.0. It breaks each use of 0.0.1: Flow is now a skill, not a terminal command. The part "From Flow 0.0.1" of the README has the steps.
+
+### Added
+
+- The skill folder `.agents/skills/flow`, in the open format of Agent Skills. It names no agent program, so each harness that reads skills can use it as it is.
+- The script commands `next`, `approve`, and `doctor`. `next` does the fixed work of a step and prints the next job with its full instruction.
+- One path: the agent reads the task and the code, and says if it makes a design. The user can say otherwise.
+- Capabilities: tickets, code host, memory, and fresh reader. The keys `tickets`, `host`, and `memory` of `.flow.json` bind them to a backend. Flow ships no backend.
+- The option `--ticket <id>` of `start`.
+- The states `planning` and `answering`.
+- A limit: after 3 failed checks in one step, the task is `blocked`.
+
 ### Changed
 
 - The minimum is Node 22, not Node 20. Node 20 is past its end of life, and the tests were not run on it.
+- The agent of the session does the work. Flow starts no agent.
+- A task is a branch in the checkout of the session, not a worktree. `start` refuses a checkout with changes that are not in a commit.
+- The script deletes no file of the user. When a check or a reader leaves a change that must not stay, the step stops and names each file.
+- The fresh reader is a property that the harness provides: a sub-agent with a new context, a new process, or a new session of the user.
+- The user approves a design in the session, and the agent runs `approve`.
+- The line "Look first" names no agent program. It names each changed file in a folder whose name starts with a dot.
+- A key of `.flow.json` that the script does not know stops each command.
+- The script prints what the remote answered to the push. It builds no address of a code host.
+
+### Removed
+
+- The terminal command `flow`, and the commands `design`, `build`, and `map`.
+- The harness commands, and the keys `harness`, `reviewer`, `harnesses`, `minutes`, `setup`, and `wiki` of `.flow.json`. The key `memory` replaces `wiki`.
+- The options `--harness`, `--reviewer`, `--check`, `--minutes`, and `--no-push`.
+- The worktrees, and the fields "Writer" and "Reviewer" of the task file.
+- The states `failed` and `stopped`. `blocked` covers them.
 
 ## [0.0.1] - 2026-12-11
 
