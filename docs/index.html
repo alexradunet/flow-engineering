@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mage</title>
+<meta name="description" content="Mage is Minimal Agnostic Gated Engineering: one skill that takes a coding agent through one task, as one branch and one pull request.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%99%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --panel: #ffffff;
+    --ink: #1c1b22;
+    --muted: #5b5a66;
+    --line: #dedbe6;
+    --accent: #5b3fd0;
+    --accent-ink: #ffffff;
+    --you: #b4540a;
+    --script: #0b6b5c;
+    --agent: #5b3fd0;
+    --code-bg: #f1eff7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14131a;
+      --panel: #1d1c26;
+      --ink: #eeedf4;
+      --muted: #a9a7b8;
+      --line: #34323f;
+      --accent: #a794ff;
+      --accent-ink: #14131a;
+      --you: #f0a05a;
+      --script: #52d1b8;
+      --agent: #a794ff;
+      --code-bg: #25232f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14131a;
+    --panel: #1d1c26;
+    --ink: #eeedf4;
+    --muted: #a9a7b8;
+    --line: #34323f;
+    --accent: #a794ff;
+    --accent-ink: #14131a;
+    --you: #f0a05a;
+    --script: #52d1b8;
+    --agent: #a794ff;
+    --code-bg: #25232f;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 16px; }
+  nav { border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding-top: 14px; padding-bottom: 14px; }
+  nav .brand { font-weight: 700; margin-right: auto; color: var(--ink); text-decoration: none; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+  nav a:hover { color: var(--accent); }
+  h1 { font-size: clamp(44px, 12vw, 84px); line-height: 1.02; margin: 0 0 12px; letter-spacing: -0.02em; }
+  h2 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+  h3 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 14px; }
+  section { padding: 56px 0 8px; }
+  .hero { padding: 64px 0 24px; }
+  .tagline { font-size: clamp(19px, 4vw, 24px); color: var(--muted); max-width: 620px; margin-bottom: 24px; }
+  .acronym { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 28px 0; padding: 0; list-style: none; }
+  .acronym li { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .acronym b { display: block; font-size: 32px; line-height: 1; color: var(--accent); margin-bottom: 6px; }
+  .acronym span { color: var(--muted); font-size: 15.5px; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 10px; text-decoration: none; font-weight: 600; margin: 0 8px 8px 0; border: 1px solid var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { color: var(--accent); }
+  pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: var(--code-bg); padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 14.5px; line-height: 1.55; margin: 0 0 16px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card p { color: var(--muted); font-size: 15.5px; margin: 0; }
+  .rules { counter-reset: rule; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .rules li { counter-increment: rule; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px 12px 52px; position: relative; }
+  .rules li::before { content: counter(rule); position: absolute; left: 14px; top: 12px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 16px; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .path { display: flex; justify-content: center; margin: 20px 0 8px; }
+  .path svg { width: 100%; max-width: 420px; height: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; color: var(--muted); font-size: 14.5px; margin-bottom: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .note { color: var(--muted); font-size: 15.5px; }
+  footer { margin-top: 64px; border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--muted); font-size: 15px; }
+  footer a { color: var(--accent); }
+  a { color: var(--accent); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* the picture of the path */
+  .node { fill: var(--panel); stroke-width: 2; }
+  .node.you { stroke: var(--you); }
+  .node.script { stroke: var(--script); }
+  .node.agent { stroke: var(--agent); }
+  .label { fill: var(--ink); font: 600 14px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  .sub { fill: var(--muted); font: 12.5px system-ui, sans-serif; }
+  .arrow { stroke: var(--muted); stroke-width: 2; fill: none; }
+  .head { fill: var(--muted); }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top">🧙 Mage</a>
+    <a href="#why">Why</a>
+    <a href="#path">The path</a>
+    <a href="#rules">Rules</a>
+    <a href="#use">Use it</a>
+    <a href="getting-started.html">Get started</a>
+    <a href="mage.html">Guide</a>
+    <a href="https://github.com/alexradunet/mage-engineering">GitHub</a>
+  </div>
+</nav>
+
+<main class="wrap" id="top">
+
+  <header class="hero">
+    <h1>Mage</h1>
+    <p class="tagline">Minimal Agnostic Gated Engineering. One skill that takes a coding agent through one task, as one branch and one pull request.</p>
+    <p>
+      <a class="btn primary" href="getting-started.html">Get started</a>
+      <a class="btn ghost" href="mage.html">Read the guide</a>
+      <a class="btn ghost" href="https://github.com/alexradunet/mage-engineering">View on GitHub</a>
+    </p>
+    <ul class="acronym">
+      <li><b>Minimal</b><span>It fits in the mind of one developer. One folder, one script, no dependency.</span></li>
+      <li><b>Agnostic</b><span>No lock-in to a harness, a model, or a provider. Open formats only.</span></li>
+      <li><b>Gated</b><span>The script lets nothing pass until your check passes.</span></li>
+    </ul>
+  </header>
+
+  <section id="why">
+    <h2>Why Mage</h2>
+    <p>An agent is strong, and you cannot trust it alone. It forgets between sessions, it can skip a test, and it can say that it is done when it is not. Mage does not make the agent smarter. It puts the agent on a road with gates.</p>
+    <div class="grid">
+      <div class="card"><h3>The files remember</h3><p>The task file and the wiki hold what must survive. Each session can start fresh and still do the work.</p></div>
+      <div class="card"><h3>The script gates</h3><p>The script makes each commit, runs your check, and pushes. The agent edits files and calls the script.</p></div>
+      <div class="card"><h3>A fresh reader reviews</h3><p>A reader with a new context reads the change. It does not trust the summary of the agent.</p></div>
+      <div class="card"><h3>You merge</h3><p>You read one page, and you merge the pull request. The merge is the last human gate.</p></div>
+    </div>
+  </section>
+
+  <section id="path">
+    <h2>The path of one task</h2>
+    <p>There is one path. A design is an extra step for work that is not clear. The agent says if it makes one, and you can say otherwise.</p>
+    <div class="legend" aria-hidden="true">
+      <span><span class="dot" style="background:var(--you)"></span>You</span>
+      <span><span class="dot" style="background:var(--agent)"></span>Agent</span>
+      <span><span class="dot" style="background:var(--script)"></span>Script</span>
+    </div>
+    <div class="path">
+      <svg viewBox="0 0 420 640" role="img" aria-label="The path of a task: you give the task, the agent looks and plans, the agent works, the script runs the check and goes back to the work when it fails, a fresh reader reviews, the script pushes the branch, and you merge.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+        </defs>
+        <g class="arrow" marker-end="url(#ah)">
+          <path d="M210 60V84"/>
+          <path d="M210 128V152"/>
+          <path d="M210 196V220"/>
+          <path d="M210 264V288"/>
+          <path d="M210 332V356"/>
+          <path d="M210 400V424"/>
+          <path d="M210 468V492"/>
+          <path d="M210 536V560"/>
+        </g>
+        <path class="arrow" marker-end="url(#ah)" d="M330 310H372V242H330"/>
+        <text class="sub" x="378" y="280" transform="rotate(90 378 280)" text-anchor="middle">fails: at most 3 times</text>
+        <rect class="node you" x="90" y="16" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="38">Tell the agent the task</text>
+        <rect class="node agent" x="90" y="84" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="106">Read the task and the code</text>
+        <rect class="node agent" x="90" y="152" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="174">Plan, or design with you</text>
+        <rect class="node agent" x="90" y="220" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="242">Do the work on the branch</text>
+        <rect class="node script" x="90" y="288" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="310">Run your check</text>
+        <rect class="node agent" x="90" y="356" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="378">Fresh reader reviews</text>
+        <rect class="node agent" x="90" y="424" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="446">Answer each finding</text>
+        <rect class="node script" x="90" y="492" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="514">Push the branch: ready</text>
+        <rect class="node you" x="90" y="560" width="240" height="44" rx="10"/>
+        <text class="label" x="210" y="582">Read the pull request and merge</text>
+      </svg>
+    </div>
+    <p class="note">Each state is written in the task file, <code>tasks/&lt;task&gt;.md</code>. It is merged with the change, so the next session knows what was asked and what was done.</p>
+  </section>
+
+  <section id="rules">
+    <h2>The rules behind it</h2>
+    <ol class="rules">
+      <li><b>The script commits, checks, and pushes.</b> The agent edits files and calls the script.</li>
+      <li><b>The script starts no agent</b> and deletes no file of the user.</li>
+      <li><b>Each session can start fresh.</b> What must survive is in the task file or in the wiki.</li>
+      <li><b>A reader changes only its own section</b> of the task file.</li>
+      <li><b>No lock-in.</b> A step that only one harness, one model, or one provider can do is a defect.</li>
+      <li><b>The floor is 3 abilities:</b> read a file, write a file, run a command.</li>
+      <li><b>Prefer to remove a part</b> over adding one.</li>
+    </ol>
+  </section>
+
+  <section id="use">
+    <h2>Use it</h2>
+    <p>Copy one folder into your repository, and ask your agent to set it up.</p>
+<pre><code>git clone --depth 1 --branch v0.0.1 https://github.com/alexradunet/mage-engineering /tmp/mage-engineering
+mkdir -p .agents/skills
+cp -r /tmp/mage-engineering/.agents/skills/mage .agents/skills/mage</code></pre>
+    <p>Then, in a session of your harness, say: <code>Read .agents/skills/mage/SKILL.md and set up Mage.</code></p>
+    <h3 style="margin-top:22px">What you say</h3>
+    <table>
+      <thead><tr><th>Your case</th><th>You say</th></tr></thead>
+      <tbody>
+        <tr><td>A new task</td><td>"Use Mage: &lt;the task&gt;"</td></tr>
+        <tr><td>A task from a ticket</td><td>"Use Mage for ticket 12"</td></tr>
+        <tr><td>Continue, also in a new session</td><td>"Mage, next"</td></tr>
+        <tr><td>Approve a design</td><td>"Approve"</td></tr>
+        <tr><td>See the tasks</td><td>"Mage status"</td></tr>
+        <tr><td>After a merge</td><td>"Mage clean"</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:16px">Mage needs Node 22 or later and git. It is made for each harness that reads Agent Skills. It is tried in no harness yet: a harness counts as tried only after one real task reached <code>ready</code> in it.</p>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Mage 0.0.1. MIT license. <a href="https://github.com/alexradunet/mage-engineering">Source</a> · <a href="getting-started.html">Get started</a> · <a href="mage.html">Guide</a></p>
+    <p>In Romanian folklore, the Solomonar is the wizard who rides the dragon with a bridle and a book. The agent is the dragon, the script is the bridle, and the files are the book.</p>
+  </div>
+</footer>
+
+</body>
+</html>

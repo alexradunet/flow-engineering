@@ -1,0 +1,5 @@
+title: Mage
+description: Minimal Agnostic Gated Engineering. One task, one branch, one pull request.
+theme: minima
+exclude:
+  - research
