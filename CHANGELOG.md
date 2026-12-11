@@ -2,6 +2,12 @@
 
 Each change that a user of Flow sees is in this file. The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, each release can change the commands, the settings, the prompts, and the format of the task file.
 
+## [Unreleased]
+
+### Changed
+
+- The minimum is Node 22, not Node 20. Node 20 is past its end of life, and the tests were not run on it.
+
 ## [0.0.1] - 2026-12-11
 
 The first release.

@@ -13,7 +13,7 @@ This repository holds Flow: one script that drives coding agents. One task is on
 
 ## 🧪 Test
 
-- Run `npm test` (Node 20 or later). With Nix, run `nix flake check -L`.
+- Run `npm test` (Node 22 or later). With Nix, run `nix flake check -L`.
 - Each new behavior of the tool gets a test with the stand-in agent.
 - A test uses a new temporary repository. It never runs a git command in this checkout.
 - No test starts a real harness, so no test is a paid run.

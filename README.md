@@ -16,7 +16,7 @@ The files remember (the task file and the wiki), and each agent run starts fresh
 
 ## 📥 Install
 
-Flow is one script with no dependency. It needs Node 20 or later, git with your `user.name` and `user.email` set, and one agent harness that is logged in: Claude Code or Pi. Each other harness is one setting ([docs/flow.md](docs/flow.md)). It runs on Linux and macOS.
+Flow is one script with no dependency. It needs Node 22 or later, git with your `user.name` and `user.email` set, and one agent harness that is logged in: Claude Code or Pi. Each other harness is one setting ([docs/flow.md](docs/flow.md)). It runs on Linux and macOS.
 
 **One file from a release.** You can read the whole tool before you run it.
 
