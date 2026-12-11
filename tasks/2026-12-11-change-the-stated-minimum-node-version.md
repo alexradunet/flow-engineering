@@ -1,6 +1,6 @@
 # Change the stated minimum Node version from 20 to 22 in README.md, in...
 
-- State: building
+- State: ready
 - Branch: flow/2026-12-11-change-the-stated-minimum-node-version
 - Base: 57bd251a700bc16548158ee41586e61dcdf48799
 - Writer: claude
@@ -41,4 +41,12 @@ Change the stated minimum Node version from 20 to 22 in README.md, in package.js
 
 ## Review
 
+No findings.
+
 ## Result
+
+- Check: `npm test` passes (the driver ran it).
+- Review: 0 finding(s).
+- Change: 7 files changed, 67 insertions(+), 3 deletions(-)
+- Look first: AGENTS.md, package.json
+- Wiki: wiki/index.md, wiki/node-minimum.md
