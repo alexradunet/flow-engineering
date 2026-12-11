@@ -53,8 +53,11 @@ const SECTIONS = ['Ask', 'Plan', 'Done when', 'Goldfish', 'Summary', 'Review', '
 const FAIL_LIMIT = 3;
 
 const self = fileURLToPath(import.meta.url);
+const isMain = Boolean(process.argv[1]) && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(self);
+// The path of this script as the caller wrote it. With a skill folder that is a link, it stays in the repository.
+const called = isMain ? path.resolve(process.argv[1]) : self;
 // The command line that a job names. The agent runs it from the folder where it ran this one.
-const me = () => `node ${JSON.stringify(path.relative(process.cwd(), self) || self)}`;
+const me = () => `node ${JSON.stringify(path.relative(process.cwd(), called) || called)}`;
 
 function fail(message) {
   console.error(`flow: ${message}`);
@@ -69,15 +72,22 @@ function cleanEnv() {
   return env;
 }
 
-function git(args, cwd, { allowFail = false } = {}) {
-  const result = spawnSync('git', args, { cwd, env: cleanEnv(), encoding: 'utf8' });
+// A git command that reaches the remote. It must end by itself, also when nobody can answer a question.
+const NETWORK = { allowFail: true, timeout: 2 * 60 * 1000 };
+
+function git(args, cwd, { allowFail = false, timeout } = {}) {
+  // No session can type a password into a prompt of git, so git must fail and not wait.
+  const result = spawnSync('git', args, { cwd, env: { GIT_TERMINAL_PROMPT: '0', ...cleanEnv() }, encoding: 'utf8', timeout });
   if (result.status !== 0 && !allowFail) {
-    fail(`git ${args.join(' ')} failed in ${cwd}:\n${(result.stderr || result.stdout).trim()}`);
+    fail(`git ${args.join(' ')} failed in ${cwd}:\n${(result.stderr || result.stdout || result.error?.message || '').trim()}`);
   }
-  return { ok: result.status === 0, out: (result.stdout || '').trim(), raw: result.stdout || '', err: (result.stderr || '').trim() };
+  const err = (result.stderr || '').trim() || (result.error ? `git did not answer: ${result.error.message}` : '');
+  return { ok: result.status === 0, out: (result.stdout || '').trim(), raw: result.stdout || '', err };
 }
 
 const lines = (text) => text.split('\n').filter(Boolean);
+// A file that an editor saved with the line ends of a different system reads the same.
+const unix = (text) => text.replace(/\r\n/g, '\n');
 
 function repoRoot() {
   const top = git(['rev-parse', '--show-toplevel'], process.cwd(), { allowFail: true });
@@ -85,9 +95,13 @@ function repoRoot() {
   return top.out;
 }
 
+// git answers with a path from the root, or with a full path. Each git version can do this.
 function gitDir(root) {
-  return git(['rev-parse', '--path-format=absolute', '--git-common-dir'], root).out;
+  return path.resolve(root, git(['rev-parse', '--git-common-dir'], root).out);
 }
+
+// A commit needs a name and an email address. The script sets none.
+const hasIdentity = (root) => git(['var', 'GIT_COMMITTER_IDENT'], root, { allowFail: true }).ok && git(['var', 'GIT_AUTHOR_IDENT'], root, { allowFail: true }).ok;
 
 // ---------------------------------------------------------------------------------------------------------
 // The settings: .flow.json
@@ -184,7 +198,7 @@ function homeBranch(root) {
   const current = currentBranch(root);
   if (!current.startsWith('flow/')) return current;
   const file = path.join(root, loadConfig(root).config.dir ?? 'tasks', `${current.slice('flow/'.length)}.md`);
-  return fs.existsSync(file) ? getField(fs.readFileSync(file, 'utf8'), 'Into') : '';
+  return fs.existsSync(file) ? getField(unix(fs.readFileSync(file, 'utf8')), 'Into') : '';
 }
 
 // The commit of a home branch: the one of origin when it exists, else the local one.
@@ -259,6 +273,9 @@ function findingLines(review) {
   return review.split('\n').map((line) => line.trimEnd()).filter((line) => /^(?:[-*]|\d+\.)\s+(?!(?:Fixed|Rejected):|No findings)/i.test(line));
 }
 
+// A review with no finding is only these 2 words. A longer text can say the opposite of them.
+const isNoFindings = (review) => /^(?:[-*]\s+)?No findings\.?$/i.test(review.trim());
+
 const isAnswer = (line) => /^\s*(?:[-*]\s+)?(?:Fixed|Rejected): *\S/.test(line);
 
 const countItems = (text) => (text.match(/^(?:[-*]|\d+\.)\s+/gm) ?? []).length;
@@ -303,7 +320,7 @@ function context(root, slug) {
   const logDir = path.join(gitDir(root), 'flow', slug);
   fs.mkdirSync(logDir, { recursive: true });
   const task = { root, config, slug, relFile, logDir, branch: `flow/${slug}`, taskFile: path.join(root, relFile) };
-  task.read = () => fs.readFileSync(task.taskFile, 'utf8');
+  task.read = () => unix(fs.readFileSync(task.taskFile, 'utf8'));
   task.write = (text) => fs.writeFileSync(task.taskFile, text);
   task.field = (name) => getField(task.read(), name);
   task.memory = config.memory ?? { backend: 'files', target: 'wiki' };
@@ -329,7 +346,11 @@ function currentTask(command) {
 function commitAll(task, message) {
   git(['add', '-A'], task.root);
   const made = !git(['diff', '--cached', '--quiet'], task.root, { allowFail: true }).ok;
-  if (made) git(['commit', '-q', '-m', message], task.root);
+  if (made) {
+    // A hook, a missing identity, or a signing key of the user can refuse a commit.
+    const commit = git(['commit', '-q', '-m', message], task.root, { allowFail: true });
+    if (!commit.ok) fail(`git made no commit:\n${commit.err || commit.out}\nThe script makes each commit with the git settings of the user: the identity, the hooks, and the signing. Tell the user what git said. When the cause is corrected, run: ${me()} next`);
+  }
   // The mark: the last commit that this script made. A step compares the checkout with it.
   fs.writeFileSync(path.join(task.logDir, 'head'), git(['rev-parse', 'HEAD'], task.root).out);
   return made;
@@ -425,7 +446,24 @@ function runCheck(task) {
   record(task, { role: 'check', exit: result.status, timedOut, seconds: Math.round((Date.now() - started) / 1000), ok });
   const left = dirtyNames(task.root);
   if (left.length) fs.writeFileSync(path.join(task.logDir, 'left.json'), JSON.stringify(left.map((name) => ({ name, hash: hashOf(path.join(task.root, name)) }))));
-  return { ran: true, ok, tail: tail.join('\n'), left };
+  return { ran: true, ok, tail: tail.join('\n').trim() || 'The check printed nothing.', left, log };
+}
+
+// The count of failed checks in one step. A check that fails again with no new commit is the same failure:
+// it does not count twice.
+function countFail(task) {
+  const file = path.join(task.logDir, 'fails');
+  const head = git(['rev-parse', 'HEAD'], task.root).out;
+  let last = { count: 0, head: '' };
+  try {
+    last = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // No failure yet in this step.
+  }
+  const counted = last.head !== head;
+  const count = counted ? last.count + 1 : last.count;
+  fs.writeFileSync(file, JSON.stringify({ count, head }));
+  return { count, counted };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -437,120 +475,152 @@ function jobs(task) {
   const base = task.field('Base');
   const wiki = task.wiki();
   const { backend, target } = task.memory;
+  const next = `${me()} next`;
+  // Each job is a numbered list, and each number is one action.
+  const list = (items) => items.filter(Boolean).map((item, index) => `${index + 1}. ${item}`).join('\n');
   const rules = 'Do not run git commit, git push, or git reset: this script makes each commit and the push.';
-  const blocked = 'write the reason in "Summary", with the first word BLOCKED, and run "next".';
+  const blocked = `write the reason in "Summary", with the first word BLOCKED, and run: ${next}`;
   // "The check" is more than its command. A flat ban on test changes makes results worse, so a wrong test can
   // be corrected in the open.
   const keepCheck = 'Do not weaken the check to make it pass. The check is the tests, the settings of the tests, of the linter, and of the types, and the check command. If a test is wrong, correct the test and say why in "Summary".';
   const checkLine = check
-    ? `Run the check command \`${check}\` yourself, and correct the work until it passes. This script runs it again, and only its run counts. The check can take minutes: give the command "next" a long time limit.`
+    ? `Run the check command \`${check}\` yourself, and correct the work until it passes. This script runs it again, and only its run counts.`
     : 'No check command exists. Run what you can to show that the work is correct.';
+  // A program can stop a command that runs for minutes. The user in a terminal has no such limit.
+  const slow = check ? `\nThe check can take minutes. When your program stops the command before the check ends, tell the user to run it in a terminal: ${next}` : '';
+  const doneWhen = 'Write the section "Done when": the checks that show the work is done. Write each one as a command with the result that means "done", when a command can show it.';
+  const keepOut = 'Write one line "Do not touch: <what>, because <reason>" for each thing that looks related and must stay as it is.';
   // The memory between tasks. With files, a lesson reaches it only through the pull request, so the user curates it.
   let recall = '';
   let lesson = '';
   if (wiki) {
-    recall = `\nFirst read ${wiki}/index.md and each page of ${wiki} that matches the task. A page can be out of date: check the file that it names before you rely on it.`;
-    lesson = `\nLast, when this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, name the file that the lesson is about, and add its line to ${wiki}/index.md. A correction or a removal of a page that is false is also a lesson. When there is no such fact, change nothing in ${wiki}.`;
+    recall = `Read ${wiki}/index.md and each page of ${wiki} that matches the task. A page can be out of date: check the file that it names before you rely on it.`;
+    lesson = `When this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), record it in ${wiki}: change or add at most 1 page, in the format of the pages that exist, name the file that the lesson is about, and add its line to ${wiki}/index.md. A correction or a removal of a page that is false is also a lesson. When there is no such fact, change nothing in ${wiki}.`;
   } else if (task.memory.backend !== 'files') {
-    recall = `\nFirst recall from the memory of this repository (${backend}, at ${target}) what matches the task. A note can be out of date: check the file that it names before you rely on it.`;
-    lesson = `\nLast, when this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), show it to the user. Record it in the memory (${backend}, at ${target}) only after the user says yes. Record at most 1 lesson.`;
+    recall = `Recall from the memory of this repository (${backend}, at ${target}) what matches the task. A note can be out of date: check the file that it names before you rely on it. When you have no tool for this memory, say so to the user, and go on.`;
+    lesson = `When this task taught you a fact that a later task needs (a gotcha with its cause, or a decision with its reason), show it to the user. Record it in the memory (${backend}, at ${target}) only after the user says yes. Record at most 1 lesson. When no user answers, or you have no tool for this memory, write the lesson in "Summary".`;
   }
   const approved = task.field('Approved') !== 'no';
-  const work = approved
-    ? `The user approved the sections "Plan" and "Done when" of ${relFile}. Follow the plan exactly. Do not change these 2 sections.
-1. Do the work that the plan names, file by file.`
-    : `1. Do the work of the plan in ${relFile}. Keep the change as small as the task permits.`;
   const stop = approved
     ? `If the plan cannot work, or the check cannot pass with honest work, do not change the plan: ${blocked}`
     : `If you cannot do the task, or the check cannot pass with honest work, ${blocked}`;
   // A fresh reader has no memory of the work. What it cannot learn from the files is missing from the files.
+  // The last way needs no feature of a program: the user opens a new session.
   const reader = (job, section) => `This step needs a fresh reader: an agent that has not seen this conversation.
-- If you took part in this task in this session, do not do the job yourself. Give it to a sub-agent that starts with a new context, or to a new process of your own program. Give it only the text between the 2 lines.
-- If you can do neither, stop. Ask the user to open a new session in this folder and to say: use the flow skill, next.
-- If you are new here and know nothing of how this task was made, you are the fresh reader. Do the job.
+1. If you did no work on this task in this session, you are the fresh reader: do the job between the 2 lines.
+2. Else give the text between the 2 lines, and nothing more, to an agent that starts with a new context. A sub-agent is one way, and a new process of your program is a second way.
+3. If you have no such way, stop, and tell the user: open a new session in this folder, and say "use the flow skill, next".
 --------
 Work in the repository ${task.root}.
 ${job}
 --------
-When the section "${section}" is written, run: ${me()} next`;
+4. When the section "${section}" is written, run: ${next}
+The script tests that the section "${section}" has text, and that nothing else changed. It cannot test who wrote it.`;
 
   return {
-    plan: `You do one task in this repository, on the branch ${branch}. Read the file ${relFile}.${recall}
-If the Ask can be read in 2 ways that lead to different code, and the code does not decide it, write your questions in "Summary", with the first word BLOCKED, and run "next".
-1. Write the section "Plan" of that file: at most 10 lines. Write each assumption that you make about the Ask as one line "Assumption: <text>".
-2. Write the section "Done when": the checks that show the task is done.
-Write no code in this step. ${rules}
-Then run: ${me()} next`,
-    design: `You and the user design one change together, on the branch ${branch}. Read the file ${relFile}: the section "Ask" is what the user wants.${recall}
-Read the code that the Ask touches. For a new project there is none.
-1. Interview the user. Ask one question at a time, until you know the problem and its limits. Do not ask again what this session already answered.
-2. Challenge the idea. Say where it is weak, and name a simpler way when you see one. Do not agree to be polite.
-3. Propose the design yourself, in prose. Change it with the user until the user agrees.
-4. Then write the section "Plan" of ${relFile}, with these 4 bold labels: **Problem**, **Technical plan**, **Alternatives** (what you rejected, and why), and **Files** (each file to add or change, with the reason).
-5. Write the section "Done when": the checks that show the work is done. Prefer a command that a program can run.
-Change only the file ${relFile}. Write no code. ${rules}
-Then run: ${me()} next`,
+    plan: `You do one task in this repository, on the branch ${branch}.
+${list([
+  `Read the file ${relFile}.`,
+  recall,
+  `If the Ask can be read in 2 ways that lead to different code, and the code does not decide it: write your questions in "Summary", with the first word BLOCKED. Then do only this, and stop: ${next}`,
+  `Write the section "Plan" of ${relFile}: at most 10 lines. Each step names its file, by the path from the repository root, and what changes in it. Write each assumption that you make about the Ask as one line "Assumption: <text>". ${keepOut}`,
+  doneWhen,
+  `Run: ${next}`,
+])}
+Rules: ${rules}
+The script tests that "Plan" and "Done when" have text. It cannot test what they say: the reviewer reads them.`,
+    design: `You and the user design one change together, on the branch ${branch}.
+${list([
+  `Read the file ${relFile}: the section "Ask" is what the user wants.`,
+  recall,
+  'Read the code that the Ask touches. For a new project there is none.',
+  'Interview the user. Ask one question at a time, until you know the problem and its limits. Do not ask again what this session already answered.',
+  'Challenge the idea. Say where it is weak, and name a simpler way when you see one. Do not agree to be polite.',
+  'Propose the design yourself, in prose. Change it with the user until the user agrees.',
+  `Write the section "Plan" of ${relFile}, with these 4 bold labels: **Problem**, **Technical plan**, **Alternatives** (what you rejected, and why), and **Files** (each file to add or change, by the path from the repository root, with the change and the reason). ${keepOut}`,
+  `${doneWhen}`,
+  `Run: ${next}`,
+])}
+Rules: change only the file ${relFile}. Write no code. ${rules}
+When no user is here to answer, write your questions in "Summary", with the first word BLOCKED, and run: ${next}
+The script tests that "Plan" and "Done when" have text, and that no other file changed. It cannot test what they say: a fresh reader and the user read them.`,
     goldfish: reader(
-      `You are a new reader. You have no memory of how this design was made. Read only the file ${relFile} (the sections "Ask", "Plan", and "Done when") and the files that it names.
-Write the section "Goldfish" of ${relFile} with these 3 parts:
+      `You are a new reader. You have no memory of how this design was made.
+A. Read only the file ${relFile} (the sections "Ask", "Plan", and "Done when") and the files that it names.
+B. Write the section "Goldfish" of ${relFile} with these 3 parts:
 **Explain:** at most 5 lines on what will be built, from the document alone.
-**Questions:** each question that an implementer must have an answer to and that the document does not answer, as list items that start with "- ". Write "None." when there is none.
+**Questions:** each question that an implementer must have an answer to and that the document does not answer, as list items that start with "- ". For each step of the plan, ask yourself which file you would open and what you would write first: each point where you must choose is a question. Write "None." when there is none.
 **Critic:** as an expert technical reviewer, each defect of the design (a wrong assumption, a missing case, a simpler way, a risk), the most important first, at most 7 list items that start with "- ". Write "None." when there is none.
 Rules: change only the section "Goldfish" of ${relFile}. Change no other file. Do not write code. Do not run git commit.`,
       'Goldfish',
     ),
-    designed: `Stop. The design waits for the user.
-1. Show the user the section "Goldfish" of ${relFile}: the questions and the findings of the fresh reader.
-2. Go through each item with the user, one at a time. Put each answer into the section "Plan" or "Done when", so that the next fresh reader does not ask again. Reject a finding with one reason, in the part **Alternatives**.
-3. After a change of the plan, the user chooses: one more fresh reader (run: ${me()} next), or the approval.
-4. Only the user approves. When the user says it in clear words, run: ${me()} approve
-Never run "approve" because the design looks good to you. Write no code before the approval.`,
-    build: `${work}
-2. ${checkLine}
-3. Write the section "Summary" of ${relFile}: at most 5 lines on what changed and why.${lesson}
-${rules}
+    designed: `${list([
+  `Show the user the section "Goldfish" of ${relFile}: the questions and the findings of the fresh reader.`,
+  'Go through each item with the user, one at a time. Put each answer into the section "Plan" or "Done when", so that the next fresh reader does not ask again. Reject a finding with one reason, in the part **Alternatives**.',
+  `After a change of the plan, the user chooses: one more fresh reader (run: ${next}), or the approval.`,
+  `Only the user approves. When the user says it in clear words, run: ${me()} approve`,
+])}
+Rules: never run "approve" because the design looks good to you. Write no code before the approval.
+The script tests that no file changed but the task file. It cannot test who approves.`,
+    build: `${approved ? `The user approved the sections "Plan" and "Done when" of ${relFile}. Follow the plan exactly. Do not change these 2 sections.\n` : ''}${list([
+  approved ? 'Do the work that the plan names, file by file.' : `Do the work of the plan in ${relFile}. Keep the change as small as the task permits.`,
+  checkLine,
+  `Write the section "Summary" of ${relFile}: at most 5 lines on what changed and why.`,
+  lesson,
+  `Run: ${next}`,
+])}
+Rules: ${rules}
 ${keepCheck}
 ${stop}
-Then run: ${me()} next`,
-    fix: (output, count) => `The check command \`${check}\` failed. This was failure ${count} of ${FAIL_LIMIT}: after ${FAIL_LIMIT}, the task is blocked. This is the end of its output:
+The script tests that "Summary" has text, that a file changed, and ${check ? 'that the check passes when the script runs it' : 'nothing more, because no check command exists'}.${slow}`,
+    fix: (result, { count, counted }) => `The check command \`${check}\` failed. ${counted ? `This was failure ${count} of ${FAIL_LIMIT}` : `No file changed since the last failed check, so this run did not count. The count is ${count} of ${FAIL_LIMIT}`}: after ${FAIL_LIMIT}, the task is blocked. This is the end of its output, and the file ${result.log} has all of it:
 
-${output}
+${result.tail}
 
-Correct the work until the check passes. Update "Summary" in ${relFile} when it is not correct any more.
-${rules}
+${list([
+  `Run the check command \`${check}\` yourself, and read what fails.`,
+  'Correct the work until the check passes.',
+  `Update "Summary" in ${relFile} when it is not correct any more.`,
+  `Run: ${next}`,
+])}
+Rules: ${rules}
 ${keepCheck}
 If the check cannot pass with honest work, ${blocked}
-Then run: ${me()} next`,
+The script tests that the check passes when the script runs it.${slow}`,
     review: reader(
       `You review one change. A different agent wrote it, and you see it for the first time.
-1. Read the file ${relFile}: the sections "Ask", "Plan", and "Done when".
-2. Read the change: run \`git diff ${base}...HEAD\`.
-3. Look for defects of behavior: wrong behavior, a part of the Ask or of the Plan that is missing, a test that is missing or wrong, and a risk for the person who merges. Do not report style, naming, or wording.
-4. Do not trust the section "Summary" or a code comment: compare each claim with the diff. A test that was removed, skipped, or loosened with no need in the Ask is a defect. Check each line "Assumption:" of the Plan against the Ask.
-5. Write each defect as one list item that starts with "- " in the section "Review" of ${relFile}, with the file and the line. Write only what you can show in the code. Put the most serious first, and write at most 5.
-6. When you find no defect, write "No findings." in that section.
+A. Read the file ${relFile}: the sections "Ask", "Plan", and "Done when".
+B. Read the change: run \`git diff ${base}...HEAD\`. When the change is long, run \`git diff ${base}...HEAD --stat\` first, and then \`git diff ${base}...HEAD -- <file>\` for each file.
+C. Look for defects of behavior: wrong behavior, a part of the Ask or of the Plan that is missing, a test that is missing or wrong, and a risk for the person who merges. Do not report style, naming, or wording.
+D. Do not trust the section "Summary" or a code comment: compare each claim with the diff. A test that was removed, skipped, or loosened with no need in the Ask is a defect. Check each line "Assumption:" of the Plan against the Ask. A change of a thing that a line "Do not touch:" of the Plan names is a defect.
+E. Write each defect as one list item that starts with "- " in the section "Review" of ${relFile}, with the file and the line. Write only what you can show in the code. Put the most serious first, and write at most 5.
+F. When you find no defect, write only the 2 words "No findings." in that section.
 Rules: change only the section "Review" of ${relFile}. Change no other file. Do not correct a defect. Do not run git commit.`,
       'Review',
     ),
     answer: `A fresh reader wrote findings in the section "Review" of ${relFile}.
-For each finding: correct the code, or reject the finding with one reason.
-Under each finding, add one line that starts with "Fixed: " or "Rejected: ", with what you did or the reason. Do not remove a finding.
-${checkLine}
-${rules}
+${list([
+  'For each finding: correct the code, or reject the finding with one reason.',
+  'Under each finding, add one line that starts with "Fixed: " or "Rejected: ", with what you did or the reason. Do not remove a finding.',
+  checkLine,
+  `Run: ${next}`,
+])}
+Rules: ${rules}
 ${keepCheck}
 If the check cannot pass with honest work, ${blocked}
-Then run: ${me()} next`,
+The script tests that each finding is still there with an answer below it, and ${check ? 'that the check passes' : 'nothing more'}. It cannot test that an answer is true: the section "Result" names each file that changed after the review.${slow}`,
   };
 }
 
 // The end of each command of a task: the state, why the step is not done, and the job. A step that is not done
-// ends with the exit code 2.
+// ends with the exit code 2. A line WAIT ends the loop of the agent: only the user can move the task on.
 const NOTES = [];
 
-function say(task, { notDone = '', note = '', job = '' } = {}) {
+function say(task, { notDone = '', note = '', wait = '', job = '' } = {}) {
   console.log(`TASK   ${task.slug}\nSTATE  ${task.field('State')}`);
   for (const text of [...NOTES, note].filter(Boolean)) console.log(`\nNOTE: ${text}`);
   if (notDone) console.log(`\nNOT DONE: ${notDone}`);
+  if (wait) console.log(`\nWAIT: ${wait}`);
   if (job) console.log(`\nJOB\n${job}`);
   process.exit(notDone ? 2 : 0);
 }
@@ -560,18 +630,34 @@ const fileList = (names) => names.map((name) => `  ${name}`).join('\n');
 // ---------------------------------------------------------------------------------------------------------
 // The steps
 
+// What a blocked task prints. The way out is a change that the user asks for. The command that gives up a
+// task removes work, so no job prints it: the help has it, for the user.
+const blockedJob = (task) => `WAIT: the task is blocked, and only the user decides what happens next.
+
+JOB
+1. Tell the user to read ${task.relFile}: the sections "Summary" and "Result" have the reason.
+2. Stop. Do not run "next" again before the user answered.
+3. When the user answered, change the work or the section "Summary" as the user says. A "Summary" that still has the first word BLOCKED blocks the task again.
+4. Run: ${me()} next
+The script then tests the step again. It tests that a file changed since the block. It cannot test that the user asked for the change.
+Only the user gives up a task. The help of the script names the command: ${me()} --help`;
+
 function block(task, why) {
+  // The state before the block is in "Result", so a later session can go back to it.
+  const from = task.field('State');
   setState(task, 'blocked');
-  task.write(setSection(task.read(), 'Result', `BLOCKED: ${why}`));
+  task.write(setSection(task.read(), 'Result', `BLOCKED in the state "${from}": ${why}`));
   commitAll(task, `${task.slug}: blocked`);
-  for (const note of NOTES) console.log(`NOTE: ${note}`);
-  console.log(`TASK   ${task.slug}\nSTATE  blocked\n\n${why}\nNothing was pushed. Tell the user to read ${task.relFile}. To give up the task: ${me()} clean ${task.slug} --force`);
+  console.log(`TASK   ${task.slug}\nSTATE  blocked`);
+  for (const note of NOTES) console.log(`\nNOTE: ${note}`);
+  console.log(`\n${why}\nNothing was pushed.\n\n${blockedJob(task)}`);
   process.exit(2);
 }
 
-// The agent can stop a task: it writes "Summary" with the first word BLOCKED.
+// The agent can stop a task: it writes "Summary" with the first word BLOCKED. A later line that starts with
+// this word is plain text.
 function blockedByAgent(task, who) {
-  if (/^BLOCKED/m.test(getSection(task.read(), 'Summary'))) block(task, `${who}. The section "Summary" has the reason.`);
+  if (/^BLOCKED\b/.test(getSection(task.read(), 'Summary'))) block(task, `${who}. The section "Summary" has the reason.`);
 }
 
 // The user approved "Plan" and "Done when". No later step can change them.
@@ -597,11 +683,11 @@ function passCheck(task, message, note) {
   const result = runCheck(task);
   const text = jobs(task);
   if (!result.ok) {
-    const file = path.join(task.logDir, 'fails');
-    const count = (fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1;
-    fs.writeFileSync(file, String(count));
-    if (count >= FAIL_LIMIT) block(task, `the check \`${checkOf(task)}\` failed ${FAIL_LIMIT} times in the state "${task.field('State')}". The end of its last output:\n\n${result.tail}`);
-    say(task, { note, notDone: `the check fails.${result.left.length ? ` It also left ${leftText(result.left)}` : ''}`, job: text.fix(result.tail, count) });
+    const fails = countFail(task);
+    if (fails.counted && fails.count >= FAIL_LIMIT) {
+      block(task, `the check \`${checkOf(task)}\` failed ${FAIL_LIMIT} times in the state "${task.field('State')}". The file ${result.log} has its last output, and this is the end of it:\n\n${result.tail}`);
+    }
+    say(task, { note, notDone: `the check fails.${result.left.length ? ` It also left ${leftText(result.left)}` : ''}`, job: text.fix(result, fails) });
   }
   if (result.left.length) say(task, { note, notDone: `the check passes, but it left ${leftText(result.left)}` });
   return result;
@@ -629,6 +715,9 @@ function readerProblems(task, section) {
   return { problems, note: moved ? `the reader changed ${moved} other part(s) of the task file. The script put them back.` : '' };
 }
 
+const DESIGN_WAITS = 'the design waits for the approval of the user.';
+const noCode = (names) => `a design changes no code, and these files changed:\n${fileList(names)}\nPut each one back. The script cannot tell who made a file, and it deletes none: a new file that the user wants to keep must be outside the repository until the user approved the design.`;
+
 const STEPS = {
   planning(task) {
     blockedByAgent(task, 'the agent cannot plan the task');
@@ -639,9 +728,7 @@ const STEPS = {
     if (missing.length) say(task, { notDone: `the section ${missing.map((name) => `"${name}"`).join(' and ')} has no text.`, job });
     if (design) {
       const others = changedSince(task, marked(task));
-      if (others.length) {
-        say(task, { notDone: `a design changes no code, and these files changed:\n${fileList(others)}\nPut each one back. The script cannot tell who made a file, and it deletes none: a new file that the user wants to keep must be outside the repository until the user approved the design.`, job });
-      }
+      if (others.length) say(task, { notDone: noCode(others), job });
       task.write(setSection(text, 'Goldfish', ''));
       setState(task, 'designing');
       commitAll(task, `${task.slug}: design`);
@@ -658,15 +745,17 @@ const STEPS = {
     setState(task, 'designed');
     commitAll(task, `${task.slug}: goldfish test`);
     const count = countItems(getSection(task.read(), 'Goldfish'));
-    say(task, { note: note || `the fresh reader left ${count} question(s) and finding(s).`, job: jobs(task).designed });
+    say(task, { note: note || `the fresh reader left ${count} question(s) and finding(s).`, wait: DESIGN_WAITS, job: jobs(task).designed });
   },
 
   designed(task) {
     const before = git(['show', `${marked(task)}:${task.relFile}`], task.root, { allowFail: true });
     const text = task.read();
     const changed = before.ok && ['Plan', 'Done when'].some((name) => getSection(text, name) !== getSection(before.raw, name));
-    if (!changed) say(task, { notDone: 'the design waits for the approval of the user.', job: jobs(task).designed });
-    // The plan changed, and the user wants one more fresh reader.
+    if (!changed) say(task, { wait: DESIGN_WAITS, job: jobs(task).designed });
+    // The plan changed, and the user wants one more fresh reader. Code must not ride along with the plan.
+    const others = changedSince(task, marked(task));
+    if (others.length) say(task, { notDone: noCode(others), job: jobs(task).designed });
     task.write(setSection(text, 'Goldfish', ''));
     setState(task, 'designing');
     commitAll(task, `${task.slug}: design changed`);
@@ -692,7 +781,7 @@ const STEPS = {
     const { problems, note } = readerProblems(task, 'Review');
     const review = getSection(task.read(), 'Review');
     const findings = findingLines(review).length;
-    if (review && findings === 0 && !/no findings/i.test(review)) problems.push('the section "Review" has no list item and no "No findings.".');
+    if (review && findings === 0 && !isNoFindings(review)) problems.push('the section "Review" has no list item, and it is not only the 2 words "No findings.". Write each defect as a list item that starts with "- ", or write only "No findings.".');
     if (problems.length) say(task, { note, notDone: problems.join('\n'), job: jobs(task).review });
     commitAll(task, `${task.slug}: review`);
     if (findings === 0) finish(task, 0);
@@ -735,9 +824,24 @@ const STEPS = {
     handOver(task);
   },
 
+  // A blocked task has one way out: something changed since the block. Then the script tests again the step
+  // that was blocked, with a new count of failed checks.
   blocked(task) {
-    console.log(`TASK   ${task.slug}\nSTATE  blocked\n\nThe task is blocked. Tell the user to read ${task.relFile}: the sections "Summary" and "Result" have the reason.\nTo give up the task: ${me()} clean ${task.slug} --force`);
-    process.exit(2);
+    const text = task.read();
+    const from = getSection(text, 'Result').match(/^BLOCKED in the state "([a-z]+)"/)?.[1];
+    const ref = marked(task);
+    const before = git(['show', `${ref}:${task.relFile}`], task.root, { allowFail: true });
+    const changed = changedSince(task, ref).length > 0 || (before.ok && unix(before.raw) !== text);
+    if (!from || from === 'blocked' || !Object.hasOwn(STEPS, from) || !changed) {
+      console.log(`TASK   ${task.slug}\nSTATE  blocked`);
+      for (const note of NOTES) console.log(`\nNOTE: ${note}`);
+      console.log(`\n${blockedJob(task)}`);
+      process.exit(2);
+    }
+    task.write(setSection(text, 'Result', ''));
+    setState(task, from);
+    NOTES.push(`the task was blocked. A file changed since then, so the script tests the step "${from}" again.`);
+    STEPS[from](task);
   },
 };
 
@@ -747,22 +851,35 @@ function finish(task, findings) {
   const text = task.read();
   const base = getField(text, 'Base');
   const check = checkOf(task);
+  const names = (...args) => lines(git(['-c', 'core.quotePath=false', 'diff', '--name-only', ...args], root).out).filter((name) => name !== relFile);
+  const some = (list) => (list.length > 10 ? `${list.slice(0, 10).join(', ')}, and ${list.length - 10} more` : list.join(', '));
+  // The script says what it tested, and what it cannot test. It writes each line from the files, with no model.
   const rows = [
     `- Check: ${check ? `\`${check}\` passes (the script ran it).` : 'no check command. The review is the only check.'}`,
-    `- Review: ${findings} finding(s).${findings ? ' The section "Review" has each one with its answer.' : ''}`,
+    `- Review: ${findings} finding(s).${findings ? ' The section "Review" has each one with its answer.' : ''} The script cannot test who wrote the review.`,
     `- Change: ${git(['diff', '--shortstat', `${base}...HEAD`], root).out}`,
   ];
   if (getField(text, 'Approved') !== 'no') rows.unshift('- Design: the user approved the plan before the work. A fresh reader tested it (section "Goldfish").');
-  // The script writes this line from the diff, with no model: an agent cannot leave a file out of it.
-  const checkWords = check.split(/\s+/);
+  // The reader saw the change as it was at the review. An answer "Fixed:" can come with any change, or with none.
+  const reviewed = getField(text, 'Reviewed');
+  if (findings && reviewed !== 'no') {
+    const after = names(reviewed, 'HEAD');
+    rows.push(`- After the review: ${after.length ? `no reader saw the change of ${some(after)}` : 'no file changed but the task file.'}`);
+  }
+  const wiki = task.wiki();
+  // A changed file whose path is not in the plan is work that the plan did not name.
+  const plan = getSection(text, 'Plan');
+  const unnamed = names(`${base}...HEAD`).filter((name) => !(wiki && name.startsWith(`${wiki}/`)) && !plan.includes(name));
+  if (unnamed.length) rows.push(`- Not named in the plan: ${some(unnamed)}`);
+  // The file of the check command is a file to look at first, also when the command names it as "./file".
+  const checkWords = check.split(/\s+/).map((word) => word.replace(/^["']|["']$/g, '').replace(/^\.\//, ''));
   const look = lines(git(['-c', 'core.quotePath=false', 'diff', '--name-status', `${base}...HEAD`], root).out)
     .map((line) => line.split('\t'))
-    .filter(([, ...names]) => names.some((name) => name !== relFile && lookFirst(name, checkWords)))
-    .map(([kind, ...names]) => `${names.join(' -> ')}${kind === 'D' ? ' (deleted)' : ''}`);
+    .filter(([, ...list]) => list.some((name) => name !== relFile && lookFirst(name, checkWords)))
+    .map(([kind, ...list]) => `${list.join(' -> ')}${kind === 'D' ? ' (deleted)' : ''}`);
   if (look.length) rows.push(`- Look first: ${look.join(', ')}`);
-  const wiki = task.wiki();
   if (wiki) {
-    const pages = lines(git(['diff', '--name-only', `${base}...HEAD`, '--', wiki], root).out);
+    const pages = names(`${base}...HEAD`, '--', wiki);
     rows.push(`- Wiki: ${pages.length ? pages.join(', ') : 'no new lesson'}`);
   }
   task.write(setSection(text, 'Result', rows.join('\n')));
@@ -787,9 +904,11 @@ function handOver(task) {
     console.log(`The branch ${branch} is pushed.`);
   } else {
     // The push names the task branch on both sides, so no git setting can send it to the base branch.
-    const push = git(['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], root, { allowFail: true });
+    const push = git(['push', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], root, { allowFail: true, timeout: 10 * 60 * 1000 });
     failed = !push.ok;
-    if (failed) console.log(`The push failed:\n${push.err}\nGive this session the right to push, then run: ${me()} next`);
+    if (failed) {
+      console.log(`The push failed:\n${push.err}\nTell the user. There are 2 ways on: the user gives this session the right to push, or the user runs this in a terminal: git push origin ${branch}\nThen run: ${me()} next`);
+    }
     else {
       console.log(`Pushed the branch ${branch}.`);
       // What the remote answered can hold the address for a new pull request.
@@ -803,14 +922,18 @@ function handOver(task) {
   const into = getField(text, 'Into');
   const steps = [];
   if (host && hasOrigin(root)) {
-    steps.push(`Open a pull request at ${host.target} (${host.backend}): from the branch ${branch} into ${into}, with this title and this body. Confirm the target with the user before your first write in this session.`);
+    steps.push(`Open a pull request at ${host.target} (${host.backend}): from the branch ${branch} into ${into}, with this title and this body. ${BY_HAND}`);
   } else steps.push(`Tell the user to open a pull request for the branch ${branch}, with this title and this body.`);
   const ticket = getField(text, 'Ticket');
-  if (tickets && ticket !== 'none') steps.push(`Link the pull request to the ticket ${ticket} at ${tickets.target} (${tickets.backend}).`);
+  if (tickets && ticket !== 'none') steps.push(`Link the pull request to the ticket ${ticket} at ${tickets.target} (${tickets.backend}). ${BY_HAND}`);
   steps.push(`Tell the user: read the diff, then merge. Do not merge yourself. When the user says that the merge is done, run: ${me()} clean`);
-  console.log(`\nJOB\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`);
+  console.log(`\nJOB\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}\nThe script cannot test these steps. Tell the user which ones you did.`);
   process.exit(0);
 }
+
+// The end of each operation on a backend. A session with no tool for it does not stop the task, and it
+// does not use a different place.
+const BY_HAND = 'Confirm the target with the user before your first write in this session. When you have no tool for this target, tell the user to do it by hand, and go on.';
 
 // ---------------------------------------------------------------------------------------------------------
 // The commands
@@ -824,16 +947,25 @@ function start(options) {
 
   // The checkout must be clean: the script takes each file into the commits of the task. The one exception is
   // the folder of this skill, so that the first task of a repository can add it.
-  const own = path.relative(root, path.dirname(path.dirname(fs.realpathSync(self)))).split(path.sep).join('/');
-  const inSkill = (name) => own && !own.startsWith('..') && (name === own || name.startsWith(`${own}/`));
+  // The folder can be a copy, or a link to a folder outside the repository.
+  const owns = [fs.realpathSync(self), called]
+    .map((file) => path.relative(root, path.dirname(path.dirname(file))).split(path.sep).join('/'))
+    .filter((dir) => dir && !dir.startsWith('..'));
+  const inSkill = (name) => owns.some((own) => name === own || name.startsWith(`${own}/`));
   const dirty = lines(git(['-c', 'core.quotePath=false', 'status', '--porcelain', '--untracked-files=all'], root).raw)
     .map((line) => line.slice(3))
     .filter((name) => !inSkill(name));
   if (dirty.length) {
     fail(`the checkout has changes that are not in a commit:\n${fileList(dirty)}\nA task takes each file of the checkout into its commits. Put these in a commit, or remove them, then run "start" again.`);
   }
+  // The test comes before the branch, so a start that cannot make a commit leaves nothing behind.
+  if (!hasIdentity(root)) fail('git has no identity for a commit. Tell the user to set user.name and user.email in git. The script sets none. Then run "start" again.');
 
-  if (hasOrigin(root)) git(['fetch', '-q', 'origin'], root, { allowFail: true });
+  if (hasOrigin(root)) {
+    if (!git(['fetch', '-q', 'origin'], root, NETWORK).ok) console.log('Note: the fetch from "origin" failed. The task starts from the last state of "origin" that this clone knows.');
+    // A clone knows the default branch of origin. A repository that got its remote later asks for it once.
+    else if (!git(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], root, { allowFail: true }).ok) git(['remote', 'set-head', 'origin', '--auto'], root, NETWORK);
+  }
   const into = homeBranch(root);
   if (!into) fail('cannot find the branch that a task starts from. Switch to the default branch of the repository, then run "start" again.');
   if (!verify(root, homeRef(root, into)).ok) {
@@ -856,7 +988,7 @@ function start(options) {
   for (let n = 2; taken(slug); n += 1) slug = `${slugify(ask)}-${n}`;
 
   // No upstream: the push names the task branch, so no git setting can send it to the base branch.
-  git(['switch', '-q', '--no-track', '-c', `flow/${slug}`, base], root);
+  git(['checkout', '-q', '--no-track', '-b', `flow/${slug}`, base], root);
   const task = context(root, slug);
   fs.mkdirSync(path.dirname(task.taskFile), { recursive: true });
   task.write(taskText({ ask, branch: task.branch, into, base, check, design: options.design, ticket: options.ticket }));
@@ -865,7 +997,7 @@ function start(options) {
   commitAll(task, `${slug}: start`);
   const { tickets } = config;
   const note = options.ticket
-    ? `set the ticket ${options.ticket} at ${tickets.target} (${tickets.backend}) to: ${tickets.states.working}. Confirm the target with the user before your first write in this session.`
+    ? `set the ticket ${options.ticket} at ${tickets.target} (${tickets.backend}) to: ${tickets.states.working}. ${BY_HAND} The script cannot test this.`
     : '';
   say(task, { note, job: options.design ? jobs(task).design : jobs(task).plan });
 }
@@ -905,7 +1037,7 @@ function tasks(root) {
     const file = path.join(root, relFile);
     const current = branch === here;
     const shown = git(['show', `${branch}:${relFile}`], root, { allowFail: true });
-    const text = current && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : shown.ok ? shown.raw : '';
+    const text = unix(current && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : shown.ok ? shown.raw : '');
     if (!text) continue;
     list.push({ slug, branch, relFile, current, state: getField(text, 'State') || 'unknown', into: getField(text, 'Into'), ticket: getField(text, 'Ticket') || 'none' });
   }
@@ -947,7 +1079,7 @@ function status() {
 function clean(options) {
   const root = repoRoot();
   const config = readConfig(root);
-  if (hasOrigin(root)) git(['fetch', '-q', 'origin'], root, { allowFail: true });
+  if (hasOrigin(root) && !git(['fetch', '-q', 'origin'], root, NETWORK).ok) console.log('Note: the fetch from "origin" failed. A merge that this clone does not know is not seen.');
   const list = tasks(root);
   const only = options._[0];
   if (only && !list.some((task) => task.slug === only)) fail(`no task has the name "${only}". See the names with "status".`);
@@ -964,7 +1096,7 @@ function clean(options) {
     // The branch that is checked out cannot be removed. The script goes back to the default branch first.
     const dirty = git(['status', '--porcelain'], root).out;
     if (dirty) fail(`the checkout has changes that are not in a commit:\n${dirty}\nThis script deletes no file. Put them in a commit or remove them, then run "clean" again.`);
-    const moved = git(['switch', '-q', home], root, { allowFail: true });
+    const moved = git(['checkout', '-q', home, '--'], root, { allowFail: true });
     if (!moved.ok) fail(`cannot switch to the branch ${home}:\n${moved.err}`);
   }
   if (currentBranch(root) === home && hasOrigin(root)) git(['merge', '-q', '--ff-only', `origin/${home}`], root, { allowFail: true });
@@ -974,18 +1106,20 @@ function clean(options) {
     console.log(`Removed ${task.slug}${task.done ? '' : ' (not merged)'}`);
     const { tickets } = config;
     if (task.done && tickets && task.ticket !== 'none') {
-      console.log(`  JOB: set the ticket ${task.ticket} at ${tickets.target} (${tickets.backend}) to: ${tickets.states.done}. Confirm the target with the user before your first write in this session.`);
+      console.log(`  JOB: set the ticket ${task.ticket} at ${tickets.target} (${tickets.backend}) to: ${tickets.states.done}. ${BY_HAND} The script cannot test this.`);
     }
   }
   if (chosen.length === 0 && !only) console.log('Nothing to remove. A task is removed after its branch is merged.');
 }
 
-// Test what the script needs, with no change of the repository.
+// Test what the script needs, with no change of the repository. Each line says what was tested, and how.
 function doctor() {
   const rows = [];
   const add = (ok, text) => rows.push({ ok, text });
   const major = Number(process.versions.node.split('.')[0]);
   add(major >= 22, `Node ${process.versions.node}${major >= 22 ? '' : ': Flow needs Node 22 or later'}`);
+  const version = git(['--version'], process.cwd(), { allowFail: true });
+  add(version.ok, version.ok ? version.out : 'git is not on the PATH');
   const top = git(['rev-parse', '--show-toplevel'], process.cwd(), { allowFail: true });
   add(top.ok, top.ok ? `git repository: ${top.out}` : 'this folder is not in a git repository');
   if (top.ok) {
@@ -995,7 +1129,18 @@ function doctor() {
     else add(true, fs.existsSync(path.join(root, '.flow.json')) ? '.flow.json: the keys are good' : '.flow.json: none. Flow needs no setting.');
     const check = config.check ?? defaultCheck(root);
     add(true, check ? `check command: ${check} (not run now)` : 'check command: none. The review is then the only check.');
-    add(true, hasOrigin(root) ? `remote "origin": yes. A task starts from ${homeRef(root, homeBranch(root))}.` : 'remote "origin": none. A ready task stays local.');
+    add(hasIdentity(root), hasIdentity(root) ? 'git has an identity for a commit' : 'git has no identity for a commit. The user sets user.name and user.email in git. The script sets none.');
+    if (!hasOrigin(root)) add(true, 'remote "origin": none. A ready task stays local.');
+    else {
+      const home = homeBranch(root);
+      const known = git(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], root, { allowFail: true }).ok;
+      add(true, `remote "origin": yes. A task starts from ${homeRef(root, home)}.${known ? '' : ' This clone does not know the default branch of "origin" yet: "start" asks for it.'}`);
+      // A dry run reaches the remote with the rights of this session, and it sends nothing.
+      if (verify(root, 'HEAD').ok) {
+        const push = git(['push', '--dry-run', 'origin', `HEAD:refs/heads/flow/doctor-${process.pid}`], root, NETWORK);
+        add(push.ok, push.ok ? 'a push to "origin" can start (a dry run: nothing was sent)' : `a push to "origin" failed in a dry run: ${push.err.split('\n')[0]}. The user gives this session the right to push, or the user pushes each ready branch in a terminal.`);
+      }
+    }
     for (const key of ['tickets', 'host']) {
       const binding = config[key];
       const none = key === 'tickets' ? 'the task file is the ticket' : 'the user opens each pull request';
@@ -1006,14 +1151,13 @@ function doctor() {
     if (memory.backend !== 'files') add(true, `memory: ${memory.backend}, at ${memory.target}`);
     else add(true, fs.existsSync(index) ? `memory: the folder ${memory.target}` : `memory: none. To start one, add the file ${memory.target}/index.md with one heading.`);
     // A sandbox can keep the Git directory read-only. Then the script cannot make a commit.
-    const probe = path.join(gitDir(root), 'flow', `doctor-${process.pid}`);
+    const probe = path.join(gitDir(root), `flow-doctor-${process.pid}`);
     try {
-      fs.mkdirSync(path.dirname(probe), { recursive: true });
       fs.writeFileSync(probe, '');
       fs.rmSync(probe);
       add(true, 'the Git directory can be written');
     } catch (error) {
-      add(false, `the Git directory cannot be written (${error.code}). Give this session the right to write there: the script makes each commit.`);
+      add(false, `the Git directory cannot be written (${error.code}). The script makes each commit, so it must write there. The user gives this session that right, or the user runs each command of the script in a terminal.`);
     }
   }
   for (const row of rows) console.log(`${row.ok ? 'ok     ' : 'PROBLEM'}  ${row.text}`);
@@ -1058,10 +1202,21 @@ const HELP = `flow: one task = one branch = one pull request
   --version                                  the version of flow and of Node
 
 An agent runs "start", then it repeats: do the job that the script printed, then run "next".
+The repeat ends at the state "ready", and at each line that starts with WAIT: then only the user can act.
+"clean <task> --force" is for the user: it removes the branch of a task that is not merged, with its work.
 The task is the one of the branch that is checked out. The file .flow.json can set: ${KEYS.join(', ')}.
-Exit codes: 0 done, 1 an error or a failed push, 2 the step is not done, or the task is blocked.`;
+Exit codes: 0 done, or the task waits for the user, 1 an error or a failed push, 2 the step is not done, or the task is blocked.`;
 
-const isMain = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(self);
+// A file that cannot be read or written is one sentence for the agent, not a trace of the program.
+function run(command, options) {
+  try {
+    ({ start, next, approve, status, clean, doctor })[command](options);
+  } catch (error) {
+    if (!error?.code || !error?.path) throw error;
+    fail(`cannot read or write ${error.path} (${error.code}). The script keeps its state in the task file and in the Git directory. The user gives this session the right to write there, or the user runs this command in a terminal.`);
+  }
+}
+
 if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === '--version') console.log(`flow ${VERSION} (node ${process.version})`);
@@ -1076,6 +1231,6 @@ if (isMain) {
     }
     if (options.help) console.log(HELP);
     else if (command !== 'start' && command !== 'clean' && options._.length) fail(`"${command}" takes no text.`);
-    else ({ start, next, approve, status, clean, doctor })[command](options);
+    else run(command, options);
   }
 }

@@ -7,7 +7,7 @@ description: Recurrent, evidence-based research on harness-agnostic AI orchestra
 
 This skill keeps Flow in line with the measured evidence on agent orchestration. The field changes each month, so one research report gets old fast. A register of claims with dates and grades lets each run do only the new work, and lets you see which Flow part rests on which evidence.
 
-All paths are relative to the repository root. The skill is for the maintainers of this repository. It is not a part of the tool in `flow/`.
+All paths are relative to the repository root. The skill is for the maintainers of this repository. It is not a part of the skill in `.agents/skills/flow/`.
 
 ## 📁 Files
 

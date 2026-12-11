@@ -7,7 +7,9 @@ A capability is a set of operations with the same meaning in each repository. Th
 - **Do only what the script printed, or what the user asked.** The script prints an operation at its step, with the target from `.flow.json`.
 - **Confirm the target before your first write in a session.** Say the backend and the target to the user, and wait for a yes. A tool can point to a different place than the binding, for example to the parent of a fork. The push of the script is not such a write: the script pushes only the branch of the task, and it asks nobody.
 - **Use the target of the binding, not the default of a tool.** Give the target to the tool in clear form.
-- **When you have no tool for a backend, say so and stop the operation.** Do not use a different place. The task itself can continue.
+- **When you have no tool for a backend, say so and stop the operation.** Do not use a different place. Tell the user to do the operation by hand. The task itself goes on.
+- **Read back after a write.** Read the ticket or the pull request again from the target, and tell the user what you saw. A tool can answer for a different place, or do only a part.
+- **The script cannot test an operation.** So tell the user each operation that you did, and each one that you did not do.
 - **Never merge a pull request.** Only the user merges.
 - **Write no way that worked into a file.** The next session finds its own way.
 
@@ -50,7 +52,7 @@ The key `states` of the binding gives the words of the backend for each state, f
 |---|---|---|
 | `read` | An agent that has not seen this conversation reads a design or a change, and writes its own section of the task file | The states `designing` and `reviewing` |
 
-Nothing binds this capability. The property is what counts: the reader starts with a new context, and it gets only the job text. The job that the script prints names the ways: a sub-agent with a new context, a new process of your own program, or a new session that the user opens.
+Nothing binds this capability. The property is what counts: the reader starts with a new context, and it gets only the job text. The job that the script prints names the ways: a sub-agent with a new context, a new process of your own program, or a new session that the user opens. The last way needs no feature of a program, so each session has it.
 
 ## 📎 The binding in `.flow.json`
 

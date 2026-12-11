@@ -5,12 +5,12 @@ One skill for agent work: one task, one branch, one pull request.
 1. You tell your agent what you want, in 1 to 3 sentences, and you name Flow.
 2. The agent plans and builds on a branch of the task.
 3. A script runs your tests.
-4. A fresh reader reviews the change, and the first agent answers each finding.
+4. A fresh reader reviews the change, and the agent answers each finding.
 5. You read one page, and you merge the pull request.
 
 For work that is not clear, you design with the agent first, and a fresh reader tests the design before the work.
 
-Flow is one folder in the open format of Agent Skills, plus 4 lines in `AGENTS.md`. It holds no part for one agent program. Tickets, pull requests, and the memory can live where you choose: each repository binds them once.
+Flow is one folder in the open format of Agent Skills, plus 4 lines in `AGENTS.md`. It holds no part for one agent program, one model, or one provider. Tickets, pull requests, and the memory can live where you choose: each repository binds them once.
 
 The files remember (the task file and the wiki), and each session can start fresh. This is the Elephant-Goldfish model of Dave Rensin.
 
@@ -34,19 +34,19 @@ flowchart TD
   plan --> build["Agent: does the work on the task branch"]
   build --> check{"Script: runs your tests"}
   check -- "fail: at most 3 times" --> build
-  check -- "pass" --> review["Fresh reader: reviews the change.<br/>The first agent answers each finding."]
+  check -- "pass" --> review["Fresh reader: reviews the change.<br/>The agent answers each finding."]
   review --> ready["READY: the script pushed the branch"]
   ready --> merge["You: read the pull request and merge"]
   merge --> clean["You: say Flow clean"]
 ```
 
-At any time, "Flow status" lists each task with its state and the next step. A task that ends as `blocked` has the reason in its task file.
+At any time, "Flow status" lists each task with its state and the next step. A task that is `blocked` waits for your answer. The reason is in its task file.
 
 > ⚠️ The agent of your session runs with the rights of your user, and Flow adds no sandbox. The merge protects only `main`, not your machine or your secrets.
 
 ## 📥 Install
 
-Flow needs Node 22 or later, git with your `user.name` and `user.email` set, and a harness that reads Agent Skills or that can read a file. It runs on Linux and macOS.
+Flow needs Node 22 or later, git with your `user.name` and `user.email` set, and a harness that reads Agent Skills or that can read a file. It is made for Linux and macOS, and its tests run on Linux.
 
 **1. Copy the folder into your repository.** You can read all of it before you use it: 3 pages and one script.
 
@@ -60,7 +60,7 @@ cp -r /tmp/flow-engineering/.agents/skills/flow .agents/skills/flow
 
 > Read `.agents/skills/flow/SKILL.md` and set up Flow.
 
-This sentence works in each harness that can read a file. The setup is the first task of Flow in the repository. In it, the agent:
+This sentence is made for each harness that can read a file. The setup is the first task of Flow in the repository. In it, the agent:
 
 - tests the rights that the script needs,
 - makes what its own program needs to find the skill in later sessions (for some, a link or a setting),
@@ -69,7 +69,7 @@ This sentence works in each harness that can read a file. The setup is the first
 
 You read the result as a pull request.
 
-**The rights that the script needs.** It writes to the Git directory, because it makes each commit, and it pushes one branch. A harness with a sandbox can refuse both. Give these 2 rights in the way of your harness.
+**The rights that the script needs.** It writes to the Git directory, because it makes each commit, and it pushes one branch. A harness with a sandbox can refuse both. Give these 2 rights in the way of your harness, or run the commands of the script in a terminal yourself.
 
 **Nix.** The flake gives the skill folder as `packages.<system>.default`, below `share/agent-skills/flow`.
 
@@ -81,7 +81,7 @@ After the setup, in a session of your harness:
 
 The agent reads the code, says that this task needs no design, and starts. You see the states go by: `planning`, `building`, `reviewing`, `ready`. Then:
 
-- Read the pull request. Its body is the task file, which tells what was asked and what was done.
+- Read the pull request. Its body is the summary of the agent and the result of the script. The task file in the change tells what was asked and what was done.
 - Merge it on your code host.
 - Say "Flow clean" to remove the branch of the merged task.
 
@@ -93,7 +93,7 @@ Each task adds one file, `tasks/<task>.md`. It is merged with the change.
 |---|---|
 | A new task | "Use Flow: \<the task\>" |
 | A task from a ticket | "Use Flow for ticket 12" |
-| Continue a task, also in a new session or a different harness | "Flow, next" |
+| Continue a task, also in a new session | "Flow, next" |
 | Approve a design | "Approve" |
 | See the tasks | "Flow status" |
 | After a merge | "Flow clean" |
@@ -105,7 +105,7 @@ The page [docs/flow.md](docs/flow.md) has the rest: the commands of the script, 
 - Each release before 1.0 can change the commands, the settings, the jobs, and the format of the task file. [CHANGELOG.md](CHANGELOG.md) names each change.
 - The public interface is: the 6 commands of the script and their options, the keys of `.flow.json`, the exit codes, the names of the states, and the names of the sections of a task file.
 - Flow sends no telemetry. Its run record is a local file in the Git directory.
-- A harness counts as tried only after one real task reached `ready` in it. [docs/flow.md](docs/flow.md) has the list.
+- Flow is tried in no harness yet. A harness, a model, or a system counts as tried only after one real task reached `ready` in it. [docs/flow.md](docs/flow.md) has the list.
 
 ## ⬆️ From Flow 0.0.1
 

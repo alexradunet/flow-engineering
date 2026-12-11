@@ -1,6 +1,6 @@
 # 🌊 Flow: one task, one branch, one pull request
 
-Flow is one skill for agent work, small or large, in a new project or in an old code base. It is one folder, [.agents/skills/flow](../.agents/skills/flow), in the open format of Agent Skills. It holds no part for one agent program: each harness that reads skills can use it as it is.
+Flow is one skill for agent work, small or large, in a new project or in an old code base. It is one folder, [.agents/skills/flow](../.agents/skills/flow), in the open format of Agent Skills. It holds no part for one agent program, one model, or one provider. It is made for each harness that reads skills. The list "Tried" below says where a real task ran.
 
 The folder has a page of rules for the agent, and one script with no dependency, [flow.mjs](../.agents/skills/flow/scripts/flow.mjs). The script starts no agent. The agent of your session calls it, and the script holds the order of the steps.
 
@@ -35,8 +35,8 @@ flowchart LR
 1. **The agent looks first.** It reads the task and the code, and it says in one line if it makes a design, with the reason. It makes one when the task can be read in 2 ways, or when a wrong result is costly. Size alone is not the reason. You can say otherwise.
 2. **With a design,** you and the agent write the plan together. A fresh reader tests it and writes its questions. The agent stops, and you approve or change the plan.
 3. **The agent does the work** on the branch of the task, in the checkout of the session.
-4. **The script runs your check.** After 3 failed checks in one step, the task is blocked.
-5. **A fresh reader reviews the change,** and the first agent answers each finding.
+4. **The script runs your check.** After 3 failed checks in one step, the task is blocked until you answer.
+5. **A fresh reader reviews the change,** and the agent answers each finding.
 6. **The script pushes the branch** and prints the text of the pull request. You read it and merge.
 
 The merge is the last human gate. A design has one more: you approve it before the work. Set a branch rule on your code host that refuses a direct push to `main`. Flow does not check that the rule exists. Flow itself pushes only the branch of the task.
@@ -63,37 +63,41 @@ The agent runs these. You can run them too, with `node .agents/skills/flow/scrip
 
 | Command | What it does |
 |---|---|
-| `start "<ask>" [--design] [--ticket <id>]` | Makes the branch `flow/<date>-<words>` from the default branch of `origin`, after a fetch, and makes the task file. It refuses a checkout with changes that are not in a commit. |
-| `next` | Looks at the state of the task. Does the fixed work of the step: the commit, the check, the push. Then prints the next job with its full instruction. When the step is not done, it prints `NOT DONE` with the reason. |
+| `start "<ask>" [--design] [--ticket <id>]` | Makes the branch `flow/<date>-<words>` from the default branch of `origin`, after a fetch, and makes the task file. It refuses a checkout with changes that are not in a commit, and a git with no identity for a commit. A fetch that fails is a note, and the task starts from the last state that the clone knows. |
+| `next` | Looks at the state of the task. Does the fixed work of the step: the commit, the check, the push. Then prints the next job with its full instruction. When the step is not done, it prints `NOT DONE` with the reason. When only you can move the task on, it prints a line `WAIT`. |
 | `approve` | Works only after a fresh reader read the design. Records the commit of the approved plan in the task file. |
 | `status` | Lists each task with its state and the next step. |
-| `clean [<task> --force]` | Goes back to the default branch and removes the branch and the logs of each merged task. A squash merge is a merge. With a name and `--force`, it removes a task that you give up, with its branch and with no backup. |
-| `doctor` | Tests `.flow.json`, the check command, the remote, the Node version, and a write to the Git directory. It changes nothing. |
+| `clean [<task> --force]` | Goes back to the default branch and removes the branch and the logs of each merged task. A squash merge is a merge. With a name and `--force`, it removes a task that you give up, with its branch and with no backup. This form is for you: no job prints it to the agent. |
+| `doctor` | Tests `.flow.json`, the Node version, git and its identity for a commit, a push to `origin` as a dry run that sends nothing, and a write to the Git directory. It names the check command and does not run it. It changes nothing. |
 | `--version` | Prints the version of Flow and of Node. |
 
-The task is always the one of the branch that is checked out. So no command needs the name of a task, and a new session, also in a different harness, continues with `next`.
+The task is always the one of the branch that is checked out. So no command needs the name of a task, and a new session continues with `next`. Flow is made so that this session can be in a different harness.
 
-An option or a command that the script does not know is an error. The exit codes are: 0 done, 1 an error or a failed push, 2 the step is not done or the task is blocked.
+An option or a command that the script does not know is an error. The exit codes are: 0 done, or the task waits for you, 1 an error or a failed push, 2 the step is not done or the task is blocked.
 
 ## 📄 The one file of a task
 
-Each task has one Markdown file in its branch: `tasks/<date>-<words>.md`. It is the state, the record, and the body of the pull request.
+Each task has one Markdown file in its branch: `tasks/<date>-<words>.md`. It is the state and the record. The body of the pull request is its sections "Summary" and "Result", with the path of the file.
 
 | Section | Who writes it | Content |
 |---|---|---|
 | Ask | You | The task, as you gave it |
-| Plan | The agent, or you and the agent | With no design: at most 10 lines, and each assumption as one line. With a design: the parts Problem, Technical plan, Alternatives, and Files. |
-| Done when | The same | The checks that show the work is done |
+| Plan | The agent, or you and the agent | With no design: at most 10 lines. Each step names its file, each assumption is one line "Assumption:", and each thing to leave alone is one line "Do not touch:" with the reason. With a design: the parts Problem, Technical plan, Alternatives, and Files. |
+| Done when | The same | The checks that show the work is done. Each one is a command with its result, when a command can show it. |
 | Goldfish | The fresh reader of a design | What it understood, its questions, and its critic findings |
 | Summary | The agent | At most 5 lines: what changed and why |
-| Review | The fresh reader, then the agent | Each finding, with "Fixed" or "Rejected" and a reason |
-| Result | The script | The check result, the count of findings, the size of the change, the wiki pages that changed, and the files to look at first |
+| Review | The fresh reader, then the agent | Each finding, with "Fixed" or "Rejected" and a reason. With no finding: only the 2 words "No findings." |
+| Result | The script | What the script tested, and what it cannot test: the check result, the count of findings, the size of the change, the files that changed after the review, the changed files that the plan does not name, the files to look at first, and the wiki pages that changed |
 
 The fields at the top hold the state, the branch, the branch to merge into, the base commit, the check command, the choice of a design, the approved commit, the commit of the review, and the ticket. The fields are of the script: when an agent changes one, for example the check command, the script puts it back.
 
 **Look first.** The script reads the diff and names each changed file of these kinds in the line "Look first": tests, the settings of the check (for example `package.json`, a linter or type setting), CI files, lockfiles, and what can instruct an agent. The last kind has a general rule, with no name of an agent program: each file in a folder whose name starts with a dot, each file of the repository root whose name starts with a dot, each `AGENTS.md`, and each Markdown file of the root with a name in capital letters, but not the pages for people such as `README.md`. The line also names the file of the check command, a deleted file as `(deleted)`, and a moved file as `old -> new`. No model writes this line. The list is by file name, so it is not complete: it tells you where to start, not where to stop.
 
-The logs of the check are in the folder `flow/<task>` of the Git directory.
+**Not named in the plan.** The script compares the path of each changed file with the text of the section "Plan". A changed file whose path is not there is in this line. It is not a defect by itself: it is work that the plan did not name, so read it.
+
+**After the review.** With findings, the agent changes the work after the reader saw it. The script names each file that changed after the review, or it says that none changed. So an answer "Fixed:" with no change, and a new file that no reader saw, are both in front of you.
+
+The logs of the check are in the folder `flow/<task>` of the Git directory. A job for a failed check names the file.
 
 ## 🔌 Capabilities
 
@@ -118,14 +122,15 @@ The file `.flow.json` in the repository root binds a capability to a backend:
 - **The repository records which backend, and the exact target.** So a task can move between harnesses.
 - **The file does not record how to reach the backend.** Each session works that out: a command line program, a connector, or a web request. Flow ships no backend and has no list of them.
 - **The script prints each operation at its step,** inside a fixed sentence. For example, after a start from ticket 12: "set the ticket 12 at git.example.org/alex/app (forgejo issues) to: label flow:working".
-- **The agent confirms the target with you** before its first write in a session.
+- **The agent confirms the target with you** before its first write in a session, and it reads the result back after a write.
+- **A session with no tool for a backend says so,** and you do the operation by hand. The task goes on. The script cannot test an operation, so the agent tells you which ones it did.
 - **A ticket holds the ask and the state.** The plan, the findings, and the result stay in the task file on the branch.
 
 A binding is text that later sessions get inside an instruction. So each value is one line of at most 80 characters, `doctor` tests the file, and a change of it reaches `main` only through a pull request that you merge.
 
 The page [capabilities.md](../.agents/skills/flow/references/capabilities.md) of the skill has each operation and its rules.
 
-**The fresh reader.** The script asks for a property, not for a mechanism: the reader has not seen the conversation, and it gets only the job text. A harness with sub-agents uses one with a new context. A harness with none can start a new process of itself. With neither, the agent stops and asks you to open a new session and to say "Flow, next": the script then gives the reader job to that session.
+**The fresh reader.** The script asks for a property, not for a mechanism: the reader has not seen the conversation, and it gets only the job text. A harness with sub-agents uses one with a new context. A harness with none can start a new process of itself. With neither, the agent stops and asks you to open a new session and to say "Flow, next": the script then gives the reader job to that session. This last way needs no feature of a harness, so each harness has it.
 
 ## 🧠 Memory: the wiki
 
@@ -145,12 +150,14 @@ With no `wiki/index.md`, Flow does not name a wiki. To start a memory by hand, a
 |---|---|---|
 | `planning` | The agent writes "Plan" and "Done when". With a design, it does so with you. | Both sections have text. A design changes no code. |
 | `designing` | A fresh reader tests the design. | "Goldfish" has text, and nothing else changed. |
-| `designed` | The design waits for you. | You approve. A changed plan can get one more fresh reader. |
+| `designed` | The design waits for you. The script prints `WAIT`. | You approve. A changed plan can get one more fresh reader. A design changes no code. |
 | `building` | The agent does the work. | "Summary" has text, a file changed, and the check passes when the script runs it. |
-| `reviewing` | A fresh reader reads the change. | "Review" has findings or "No findings.", and nothing else changed. |
+| `reviewing` | A fresh reader reads the change. | "Review" has list items, or only the 2 words "No findings.", and nothing else changed. |
 | `answering` | The agent answers each finding. | Each finding of the reader is still there, each one has "Fixed:" or "Rejected:" below it, and the check passes again. |
 | `ready` | The check passes and each finding has an answer. The branch is pushed when the repository has a remote. | You read the pull request and merge it. |
-| `blocked` | The agent cannot do the task, the task can be read in 2 ways, or the check failed 3 times in one step. | Read the task file. Give up the task with `clean <task> --force`, and start a new one with a clearer text. |
+| `blocked` | The agent cannot do the task, the task can be read in 2 ways, or the check failed 3 times in one step. The script prints `WAIT`. | You read the task file and answer. After a change of the work or of "Summary", `next` tests the step again, with a new count. To give up the task, run `clean <task> --force` yourself. |
+
+A failed check counts once for each change of the work. A second `next` with no change runs the check again, and it does not count.
 
 `status` also shows `merged`, which it finds by itself: the branch of the task is in the default branch. After a squash merge, the default branch has the same task file, and the branch has no later commit.
 
@@ -170,16 +177,22 @@ The rules come from the evidence register ([register.md](research/register.md)):
 
 ## 🔌 Harnesses
 
-Flow has no list of harnesses in its code, and no command for one. A harness needs 4 things:
+Flow has no list of harnesses in its code, and no command for one. A session needs 3 abilities: to read a file, to write a file, and to run a command (`node` and `git`). For each thing more, you can do the step by hand:
 
-1. It reads Agent Skills, or it can read a file when you name it.
-2. It can run `node` and `git` in the repository.
-3. It lets the script write to the Git directory. A sandbox can refuse this: `doctor` tests it.
-4. It lets the script push one branch.
+| A harness that | Needs nothing from you | Else you |
+|---|---|---|
+| reads Agent Skills | The agent finds Flow when you name it | Name the file `.agents/skills/flow/SKILL.md` in the session |
+| lets the script write to the Git directory | The script makes each commit | Run the commands of the script in a terminal |
+| lets the script push one branch | The script pushes the ready branch | Run `git push origin <branch>`, then say "Flow, next" |
+| has sub-agents, or can start a new process of itself | The agent starts the fresh reader | Open a second session, and say "Flow, next" |
 
-For the review, a harness with sub-agents needs nothing more. With a harness that has none, you open a second session.
+`doctor` tests the write and the push.
 
-**Tried.** A harness is on this list only after one real task reached `ready` through the skill in it. No harness is on the list yet: the first real runs are the last step before the release of 0.1.0.
+**A workspace that lives.** Flow keeps a task in the checkout and in the Git directory, and it pushes nothing before `ready`. A harness that gives each session a new clone loses a task that is not ready.
+
+**Tried.** A document of Flow says "works in" only for what is on this list. An entry is here only after one real task reached `ready` through the skill. It names the harness and its version, the model, the provider, the system, the version of Flow, and the date. The list is empty: the first real runs are the last step before the release of 0.1.0. Until then, Flow is made for each harness that reads skills, and it is tried in none.
+
+**Which model for which seat.** The plan and the review decide the result: give them the strongest model that you have. A weaker model in these seats lowers the result (rows E-008 and E-037 of the [register](research/register.md)). The build follows a plan and a check, so it can run on a cheaper model: one session writes the plan, and you say "Flow, next" in a session with the cheaper model. A pair of models that works in one study fails in the next one, so try a pair on one small task before you trust it.
 
 ## ⚙️ Settings
 
@@ -209,7 +222,9 @@ A key that the script does not know stops each command, so a typing mistake give
 
 **A task from a ticket.** With a binding of tickets, say "Use Flow for ticket 12". The agent reads the ticket, starts the task with its text, and sets the ticket to its working state.
 
-**A run with nobody at the keyboard.** Flow has no such mode of its own. Use the headless mode of your harness, and give it the task as the prompt, with the name of Flow. A design still stops for your approval.
+**A question that only code can answer.** When a design rests on an assumption that only running code can test, test it first in a throwaway place outside the task: a scratch folder, or a scratch branch. Keep only what it taught you, and write that into the text of the task. Then start the task.
+
+**A run with nobody at the keyboard.** Flow has no such mode of its own. Use the headless mode of your harness, and give it the task as the prompt, with the name of Flow. These steps still wait for you: the approval of a design, a blocked task, the first write to a backend in a session, a lesson for a memory that is not the wiki, and a fresh reader when the harness has no way to start one. For the first 2, the script prints `WAIT`. No git command of the script waits for a password: it fails, and the script says so.
 
 ## 🧾 The run record
 
@@ -226,7 +241,10 @@ grep -c '"state":"blocked"' runs.jsonl
 ## ⚠️ Limits
 
 - **The order of the steps is a request.** The script refuses a step that is not done, but the agent decides whether it calls the script. An agent that goes around the script leaves a branch with no "Result" from the script.
-- **The script cannot see who acts.** It cannot tell you from the agent at `approve`, and it cannot tell a fresh reader from the writer. It tests only that a section has text and that nothing else changed.
+- **The script cannot see who acts.** It cannot tell you from the agent at `approve`, and it cannot tell a fresh reader from the writer. For a review, it tests the form (list items, or only "No findings.") and that nothing else changed, and the section "Result" says that it cannot test who wrote the review. The same holds for a blocked task: the script sees that a file changed, not that you asked for the change.
+- **The script cannot see a backend.** It cannot test that a ticket moved or that a pull request is open. The agent tells you what it did.
+- **The words that the script tests are English.** They are `BLOCKED`, "No findings.", "Fixed:", "Rejected:", and the names of the sections. The rest of a task file can be in your language.
+- **The push goes to the remote with the name `origin`.** A repository with a different remote name gets a ready task that is not pushed.
 - **The session holds your rights.** The agent that reads the task, a ticket, or a web page also runs the script that pushes. The branch rule keeps `main` safe. Nothing else is a wall: the merge does not protect your machine or your secrets.
 - **A file that you add during the work goes into the commits of the task.** The script takes each file that git does not ignore. You see it in the pull request.
 - **A file that you add in a design or in a reader step stops the step.** The script cannot tell who made a file, so it names the file and waits. It does not remove it: move it out of the repository until the step is done.
@@ -236,18 +254,19 @@ grep -c '"state":"blocked"' runs.jsonl
 - A new project starts from an empty first commit with the name `Start`.
 - `clean <task> --force` removes a task that is not merged, with its branch, and makes no backup.
 - The check is as good as your tests. With no check command, the review is the only check.
-- The check has a time limit of 30 minutes. A harness can have a shorter limit for one command: then `next` stops in the middle, and a second `next` runs the check again and makes no second commit.
-- Flow runs on Linux and macOS. Windows was not tested: use WSL.
+- The check has a time limit of 30 minutes. A harness can have a shorter limit for one command: then `next` stops in the middle, and a second `next` runs the check again and makes no second commit. You can also run `next` in a terminal, where no such limit holds.
+- The check command runs in the shell of the system. A command that needs a POSIX shell needs one on your machine.
+- Flow is made for Linux and macOS, and its tests run on Linux. Windows was not tested: use WSL.
 
 ## 🔁 Differences from the essay
 
 | The essay | Flow |
 |---|---|
-| 3 goldfish tests, each in a new session: comprehension, critic, and readiness | 1 fresh reader that does the 3 jobs in one run. An eval of Balaur on 2026-11-26 found that 1 critic named as many planted problems as a panel of 3. |
+| 3 goldfish tests, each in a new session: comprehension, critic, and readiness | 1 fresh reader that does the 3 jobs in one run. An eval of Balaur on 2026-11-26 found that 1 critic named as many planted problems as a panel of 3. This is one eval, in one harness, and no second one confirms it yet. |
 | Repeat each test until the findings are small | You decide: one more fresh reader after a change of the plan, or the approval |
 | A README for each folder, from the leaves to the root | No map. Ask for one as an ordinary task when an old code base needs it. |
 | The design document lists each file | The same: the part "Files" of the plan |
-| A code review by an agent, repeated | 1 review by a fresh reader, and the first agent answers each finding |
+| A code review by an agent, repeated | 1 review by a fresh reader, and the agent answers each finding |
 | No word on tests | The script runs your check command, and the result is in the pull request |
 
 ## 🧪 Tests

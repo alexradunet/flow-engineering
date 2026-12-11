@@ -15,17 +15,23 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const skill = path.join(here, '..', '.agents', 'skills', 'flow');
 const flow = path.join(skill, 'scripts', 'flow.mjs');
 
+// The tests must not depend on the machine: no git setting of the user, no ignore file of the user, and the
+// same Node for the script and for each "node" in a check command.
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-test-home-'));
+process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+const IDENTITY = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+
 function env(extra = {}) {
   const clean = { ...process.env };
   for (const key of Object.keys(clean)) if (key.startsWith('GIT_')) delete clean[key];
   return {
     ...clean,
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_SYSTEM: '/dev/null',
-    GIT_AUTHOR_NAME: 'Test',
-    GIT_AUTHOR_EMAIL: 'test@example.com',
-    GIT_COMMITTER_NAME: 'Test',
-    GIT_COMMITTER_EMAIL: 'test@example.com',
+    HOME: home,
+    XDG_CONFIG_HOME: path.join(home, 'config'),
+    PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,
+    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_SYSTEM: os.devNull,
+    ...IDENTITY,
     ...extra,
   };
 }
@@ -38,7 +44,7 @@ function git(cwd, ...args) {
 
 // The check of the test repository: the file hello.txt must start with "hello". With CHECK_SLOW, it waits first.
 const CHECK = `import fs from 'node:fs';
-if (process.env.CHECK_SLOW) await new Promise((done) => setTimeout(done, 3000));
+if (process.env.CHECK_SLOW) await new Promise((done) => setTimeout(done, 9000));
 if (!fs.existsSync('hello.txt') || !fs.readFileSync('hello.txt', 'utf8').startsWith('hello')) { console.error('hello.txt is wrong'); process.exit(1); }
 `;
 
@@ -62,7 +68,7 @@ function makeRepo(t, { remote: withRemote = true, config = { check: 'node check.
 }
 
 function run(repo, args, extra = {}, options = {}) {
-  return spawnSync('node', [flow, ...args], { cwd: repo, env: env(extra), encoding: 'utf8', ...options });
+  return spawnSync(process.execPath, [flow, ...args], { cwd: repo, env: env(extra), encoding: 'utf8', ...options });
 }
 
 function theTask(repo) {
@@ -161,11 +167,16 @@ test('the path: each state needs its step, and the end is a ready task on one pu
   assert.match(reviewing, /This step needs a fresh reader/);
   assert.match(reviewing, /Check each line "Assumption:" of the Plan against the Ask\./);
   assert.match(reviewing, /Put the most serious first, and write at most 5\./);
-  assert.match(reviewing, /ask the user to open a new session/i);
+  assert.match(reviewing, /tell the user: open a new session in this folder/);
+  assert.match(reviewing, /It cannot test who wrote it\./);
 
   notDone(run(repo, ['next']), /the section "Review" has no text/);
   fill(repo, 'Review', 'It looks good.');
-  notDone(run(repo, ['next']), /no list item and no "No findings\."/);
+  notDone(run(repo, ['next']), /no list item, and it is not only the 2 words "No findings\."/);
+  // The 2 words inside a longer text are no review: the text can say the opposite.
+  fill(repo, 'Review', 'I did not look at the diff yet, so there are no findings so far. The function deletes the wrong file.');
+  notDone(run(repo, ['next']), /no list item, and it is not only the 2 words "No findings\."/);
+  assert.equal(state(repo), 'reviewing');
   fill(repo, 'Review', 'No findings.');
   const ready = ok(run(repo, ['next']));
   assert.match(ready, /STATE {2}ready/);
@@ -176,7 +187,9 @@ test('the path: each state needs its step, and the end is a ready task on one pu
 
   assert.equal(state(repo), 'ready');
   assert.match(getSection(task.text(), 'Result'), /`node check\.mjs` passes \(the script ran it\)/);
-  assert.match(getSection(task.text(), 'Result'), /Review: 0 finding\(s\)\./);
+  assert.match(getSection(task.text(), 'Result'), /Review: 0 finding\(s\)\. The script cannot test who wrote the review\./);
+  assert.doesNotMatch(getSection(task.text(), 'Result'), /Not named in the plan|After the review/);
+  assert.match(ready, /The script cannot test these steps\. Tell the user which ones you did\./);
   assert.equal(git(repo, 'ls-remote', '--heads', 'origin', task.branch).split('\t')[1], `refs/heads/${task.branch}`);
   assert.equal(git(repo, 'status', '--porcelain'), '', 'the script commits all work');
   assert.equal(git(repo, 'rev-parse', 'main'), git(repo, 'rev-parse', 'origin/main'), 'main does not move');
@@ -205,10 +218,26 @@ test('review: each finding needs an answer, and the check runs again', (t) => {
   fill(repo, 'Review', '- hello.txt:1 has no final newline.\n  Fixed: added it.\n- check.mjs:2 is too loose.\n- Rejected: the Ask does not name the check.');
   const ready = ok(run(repo, ['next']));
   assert.match(ready, /STATE {2}ready/);
-  assert.match(getSection(theTask(repo).text(), 'Result'), /Review: 2 finding\(s\)\. The section "Review" has each one with its answer\./);
+  const result = getSection(theTask(repo).text(), 'Result');
+  assert.match(result, /Review: 2 finding\(s\)\. The section "Review" has each one with its answer\./);
+  // The answer says "Fixed", and no file changed: the script says so, for the person who merges.
+  assert.match(result, /^- After the review: no file changed but the task file\.$/m);
 });
 
-test('check: a failure gives the job again, and 3 failures block the task', (t) => {
+test('review: the result names each file that changed after the review', (t) => {
+  const { repo } = makeRepo(t);
+  toReviewing(repo);
+  fill(repo, 'Review', '- hello.txt:1 has no final newline.');
+  ok(run(repo, ['next']));
+  fill(repo, 'Review', '- hello.txt:1 has no final newline.\n  Fixed: yes.');
+  fs.writeFileSync(path.join(repo, 'deploy.sh'), 'echo deploy\n');
+  ok(run(repo, ['next']));
+  const result = getSection(theTask(repo).text(), 'Result');
+  assert.match(result, /^- After the review: no reader saw the change of deploy\.sh$/m);
+  assert.match(result, /^- Not named in the plan: deploy\.sh$/m);
+});
+
+test('check: a failure gives the job again, and 3 failures of changed work block the task', (t) => {
   const { repo, remote } = makeRepo(t);
   ok(run(repo, ['start', 'add a hello file']));
   plan(repo);
@@ -217,18 +246,51 @@ test('check: a failure gives the job again, and 3 failures block the task', (t) 
   const first = notDone(run(repo, ['next']), /the check fails/);
   assert.match(first, /This was failure 1 of 3/);
   assert.match(first, /hello\.txt is wrong/);
+  assert.match(first, /the file \S+check\.log has all of it/);
+  assert.match(first, /1\. Run the check command `node check\.mjs` yourself, and read what fails\./);
   assert.equal(state(repo), 'building');
+  // The same failure with no change does not count twice.
+  const same = notDone(run(repo, ['next']), /No file changed since the last failed check, so this run did not count\. The count is 1 of 3/);
+  assert.doesNotMatch(same, /This was failure/);
+  work(repo, 'wrong again\n');
   notDone(run(repo, ['next']), /failure 2 of 3/);
+  work(repo, 'wrong a third time\n');
   const third = run(repo, ['next']);
   assert.equal(third.status, 2);
   assert.match(third.stdout, /STATE {2}blocked/);
   assert.match(third.stdout, /failed 3 times/);
+  assert.match(third.stdout, /^WAIT: the task is blocked, and only the user decides what happens next\.$/m);
+  assert.doesNotMatch(third.stdout, /--force/, 'no job prints the command that removes work');
   assert.equal(state(repo), 'blocked');
-  assert.match(getSection(theTask(repo).text(), 'Result'), /^BLOCKED: the check/);
+  assert.match(getSection(theTask(repo).text(), 'Result'), /^BLOCKED in the state "building": the check/);
   assert.equal(git(remote, 'for-each-ref', 'refs/heads/flow/'), '', 'nothing is pushed');
+  // With no change, the task stays blocked.
   const after = run(repo, ['next']);
   assert.equal(after.status, 2);
-  assert.match(after.stdout, /The task is blocked/);
+  assert.match(after.stdout, /STATE {2}blocked/);
+  assert.match(after.stdout, /^WAIT: the task is blocked/m);
+  assert.doesNotMatch(after.stdout, /--force/);
+  // The way out: the work changes. The script tests the step again, with a new count.
+  work(repo);
+  const out = ok(run(repo, ['next']));
+  assert.match(out, /NOTE: the task was blocked\. A file changed since then, so the script tests the step "building" again\./);
+  assert.match(out, /STATE {2}reviewing/);
+  assert.equal(getSection(theTask(repo).text(), 'Result'), '');
+});
+
+test('blocked: a changed check that still fails counts from 1 again', (t) => {
+  const { repo } = makeRepo(t);
+  ok(run(repo, ['start', 'add a hello file']));
+  plan(repo);
+  ok(run(repo, ['next']));
+  for (const text of ['a\n', 'b\n', 'c\n']) {
+    work(repo, text);
+    run(repo, ['next']);
+  }
+  assert.equal(state(repo), 'blocked');
+  work(repo, 'd\n');
+  notDone(run(repo, ['next']), /This was failure 1 of 3/);
+  assert.equal(state(repo), 'building');
 });
 
 test('check: after one failure, corrected work goes on', (t) => {
@@ -249,7 +311,7 @@ test('check: a second "next" after a stopped check makes no second commit', (t) 
   plan(repo);
   ok(run(repo, ['next']));
   work(repo);
-  const stopped = run(repo, ['next'], { CHECK_SLOW: '1' }, { timeout: 1000 });
+  const stopped = run(repo, ['next'], { CHECK_SLOW: '1' }, { timeout: 3000 });
   assert.notEqual(stopped.status, 0, 'the test stopped the script in the middle of the check');
   assert.equal(state(repo), 'building');
   const count = subjects(repo).length;
@@ -325,15 +387,35 @@ test('a default branch with a different name and no remote: a task is not merged
   assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD'), second.branch);
 });
 
-test('blocked: an agent can stop the task, and nothing is pushed', (t) => {
+test('blocked: an agent can stop the task, nothing is pushed, and an answer of the user is the way out', (t) => {
   const { repo, remote } = makeRepo(t);
   ok(run(repo, ['start', 'do something unclear']));
   fill(repo, 'Summary', 'BLOCKED: the task can mean 2 things.');
   const result = run(repo, ['next']);
   assert.equal(result.status, 2);
   assert.match(result.stdout, /STATE {2}blocked/);
+  assert.match(result.stdout, /3\. When the user answered, change the work or the section "Summary" as the user says\./);
   assert.equal(state(repo), 'blocked');
+  assert.match(getSection(theTask(repo).text(), 'Result'), /^BLOCKED in the state "planning": the agent cannot plan the task/);
   assert.equal(git(remote, 'for-each-ref', 'refs/heads/flow/'), '');
+  // A change that keeps the word BLOCKED blocks the task again.
+  fill(repo, 'Summary', 'BLOCKED: the task can still mean 2 things.');
+  assert.match(run(repo, ['next']).stdout, /STATE {2}blocked/);
+  assert.equal(state(repo), 'blocked');
+  // The user answered: the agent writes the plan and takes the word away.
+  fill(repo, 'Summary', '');
+  plan(repo);
+  assert.match(ok(run(repo, ['next'])), /STATE {2}building/);
+});
+
+test('blocked: only the first word of "Summary" blocks a task', (t) => {
+  const { repo } = makeRepo(t);
+  ok(run(repo, ['start', 'add a state for a blocked user']));
+  plan(repo);
+  ok(run(repo, ['next']));
+  fs.writeFileSync(path.join(repo, 'hello.txt'), 'hello\n');
+  fill(repo, 'Summary', 'Added the state.\nBLOCKED is now a state of a user.');
+  assert.match(ok(run(repo, ['next'])), /STATE {2}reviewing/);
 });
 
 test('a reader changes only its section: the script names each other file and deletes none', (t) => {
@@ -389,13 +471,21 @@ test('design: a fresh reader tests the plan, and only "approve" starts the work'
   assert.match(designed, /STATE {2}designed/);
   assert.match(designed, /the fresh reader left 1 question\(s\) and finding\(s\)/);
   assert.match(designed, /Only the user approves/);
+  assert.match(designed, /^WAIT: the design waits for the approval of the user\.$/m);
 
-  // With no change of the plan, "next" does not move on.
-  notDone(run(repo, ['next']), /the design waits for the approval of the user/);
+  // With no change of the plan, "next" does not move on. The line WAIT ends the loop of the agent: it is not
+  // a step that is not done.
+  const waits = ok(run(repo, ['next']));
+  assert.match(waits, /^WAIT: the design waits for the approval of the user\.$/m);
+  assert.doesNotMatch(waits, /NOT DONE/);
   assert.equal(state(repo), 'designed');
 
-  // A changed plan gets one more fresh reader, and the old text of the reader goes away.
+  // A changed plan gets one more fresh reader, and the old text of the reader goes away. Code cannot ride along.
   fill(repo, 'Plan', '- Add the file hello.txt with the text "hello".');
+  fs.writeFileSync(path.join(repo, 'hello.txt'), 'hello\n');
+  notDone(run(repo, ['next']), /a design changes no code, and these files changed:\n {2}hello\.txt/);
+  assert.equal(state(repo), 'designed');
+  fs.rmSync(path.join(repo, 'hello.txt'));
   assert.match(ok(run(repo, ['next'])), /STATE {2}designing/);
   assert.equal(getSection(theTask(repo).text(), 'Goldfish'), '');
   fill(repo, 'Goldfish', '**Explain:** a file with "hello".\n**Questions:**\nNone.\n**Critic:**\nNone.');
@@ -443,11 +533,75 @@ test('start: the folder of the skill itself can be new, so the first task adds i
   const copy = path.join(repo, '.agents', 'skills', 'flow');
   fs.cpSync(skill, copy, { recursive: true });
   const own = path.join(copy, 'scripts', 'flow.mjs');
-  const result = spawnSync('node', [own, 'start', 'Set up Flow in this repository'], { cwd: repo, env: env(), encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [own, 'start', 'Set up Flow in this repository'], { cwd: repo, env: env(), encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /node "\.agents\/skills\/flow\/scripts\/flow\.mjs" next/, 'a job names the script by its path from the repository');
   assert.equal(git(repo, 'status', '--porcelain'), '');
   assert.match(git(repo, 'show', '--name-only', '--format=', 'HEAD'), /\.agents\/skills\/flow\/SKILL\.md/);
+});
+
+test('start: the folder of the skill can be a link to a folder outside the repository', { skip: process.platform === 'win32' }, (t) => {
+  const { repo } = makeRepo(t);
+  fs.mkdirSync(path.join(repo, '.agents', 'skills'), { recursive: true });
+  fs.symlinkSync(skill, path.join(repo, '.agents', 'skills', 'flow'));
+  const own = path.join('.agents', 'skills', 'flow', 'scripts', 'flow.mjs');
+  const result = spawnSync(process.execPath, [own, 'start', 'Set up Flow in this repository'], { cwd: repo, env: env(), encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /node "\.agents\/skills\/flow\/scripts\/flow\.mjs" next/, 'a job names the path of the link, not of its target');
+  assert.equal(git(repo, 'status', '--porcelain'), '');
+});
+
+test('start: with no git identity, nothing is made', (t) => {
+  const { repo } = makeRepo(t);
+  git(repo, 'config', 'user.useConfigOnly', 'true');
+  const none = Object.fromEntries(Object.keys(IDENTITY).map((key) => [key, undefined]));
+  refused(run(repo, ['start', 'add a hello file'], none), /git has no identity for a commit\. Tell the user to set user\.name and user\.email/);
+  assert.equal(git(repo, 'symbolic-ref', '--short', 'HEAD'), 'main', 'no branch is made');
+  assert.equal(git(repo, 'status', '--porcelain'), '');
+  const doctor = run(repo, ['doctor'], none);
+  assert.equal(doctor.status, 1);
+  assert.match(doctor.stdout, /^PROBLEM {2}git has no identity for a commit/m);
+});
+
+test('a commit that git refuses is one sentence, and "next" goes on after the cause is gone', { skip: process.platform === 'win32' }, (t) => {
+  const { repo } = makeRepo(t);
+  ok(run(repo, ['start', 'add a hello file']));
+  const hook = path.join(repo, '.git', 'hooks', 'pre-commit');
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, '#!/bin/sh\necho "the hook says no" >&2\nexit 1\n', { mode: 0o755 });
+  plan(repo);
+  const result = run(repo, ['next']);
+  refused(result, /git made no commit:\nthe hook says no\n/);
+  assert.match(result.stderr, /Tell the user what git said\. When the cause is corrected, run: node \S+ next/);
+  assert.doesNotMatch(result.stderr, /at .*flow\.mjs:\d+/, 'no trace of the program');
+  fs.rmSync(hook);
+  assert.match(ok(run(repo, ['next'])), /STATE {2}building/);
+});
+
+test('a task file with the line ends of a different system reads the same', (t) => {
+  const { repo } = makeRepo(t);
+  ok(run(repo, ['start', 'add a hello file']));
+  plan(repo);
+  const task = theTask(repo);
+  fs.writeFileSync(task.file, task.text().replace(/\n/g, '\r\n'));
+  assert.match(ok(run(repo, ['next'])), /STATE {2}building/);
+  assert.doesNotMatch(task.text(), /\r/);
+});
+
+test('a failed push names the 2 ways on, and "next" finds a push that the user made', (t) => {
+  const { repo, remote } = makeRepo(t);
+  toReviewing(repo);
+  fill(repo, 'Review', 'No findings.');
+  const away = `${remote}.away`;
+  fs.renameSync(remote, away);
+  const failed = run(repo, ['next']);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /The push failed:/);
+  assert.match(failed.stdout, /the user runs this in a terminal: git push origin flow\/\S+\nThen run: node \S+ next/);
+  assert.equal(state(repo), 'ready');
+  fs.renameSync(away, remote);
+  git(repo, 'push', '-q', 'origin', theTask(repo).branch);
+  assert.match(ok(run(repo, ['next'])), /The branch flow\/\S+ is pushed\./);
 });
 
 test('a file that the user adds in a reader step is refused and stays: the script cannot tell who made it', (t) => {
@@ -610,11 +764,51 @@ test('doctor: it tests the settings and the rights, and it changes nothing', (t)
   assert.match(out, /^ok {7}Node /m);
   assert.match(out, /^ok {7}\.flow\.json: the keys are good$/m);
   assert.match(out, /^ok {7}check command: node check\.mjs \(not run now\)$/m);
-  assert.match(out, /^ok {7}remote "origin": yes\. A task starts from origin\/main\.$/m);
+  assert.match(out, /^ok {7}git version \d/m);
+  assert.match(out, /^ok {7}git has an identity for a commit$/m);
+  assert.match(out, /^ok {7}remote "origin": yes\. A task starts from origin\/main\./m);
+  assert.match(out, /^ok {7}a push to "origin" can start \(a dry run: nothing was sent\)$/m);
   assert.match(out, /^ok {7}tickets: no binding\. Then the task file is the ticket\.$/m);
   assert.match(out, /^ok {7}the Git directory can be written$/m);
   assert.doesNotMatch(out, /PROBLEM/);
   assert.equal(git(repo, 'status', '--porcelain'), '');
+  assert.ok(!fs.existsSync(path.join(repo, '.git', 'flow')), 'it leaves no folder in the Git directory');
+  assert.equal(git(repo, 'ls-remote', '--heads', 'origin'), git(repo, 'ls-remote', '--heads', 'origin', 'main'), 'the dry run sent no branch');
+});
+
+test('doctor: a remote that cannot be reached is a problem, with the way by hand', (t) => {
+  const { repo, remote } = makeRepo(t);
+  fs.renameSync(remote, `${remote}.away`);
+  const doctor = run(repo, ['doctor']);
+  assert.equal(doctor.status, 1);
+  assert.match(doctor.stdout, /^PROBLEM {2}a push to "origin" failed in a dry run: .*the user pushes each ready branch in a terminal\.$/m);
+});
+
+test('start: a remote that cannot be reached is a note, not a silent start from an old state', (t) => {
+  const { repo, remote } = makeRepo(t);
+  fs.renameSync(remote, `${remote}.away`);
+  const started = ok(run(repo, ['start', 'add a hello file']));
+  assert.match(started, /^Note: the fetch from "origin" failed\. The task starts from the last state of "origin" that this clone knows\.$/m);
+});
+
+test('start: the default branch of origin wins over an old branch with a usual name', (t) => {
+  const { repo, remote } = makeRepo(t);
+  // The remote has an old "master", and its default branch is "develop". This clone got its remote later.
+  git(repo, 'push', '-q', 'origin', 'main:master');
+  fs.writeFileSync(path.join(repo, 'new.txt'), 'new\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'develop');
+  git(repo, 'push', '-q', 'origin', 'main:develop');
+  git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/develop');
+  git(repo, 'push', '-q', 'origin', '--delete', 'main');
+  // A new git learns the default branch at each fetch. The test turns that off, so each git version is the same.
+  git(repo, 'config', 'remote.origin.followRemoteHEAD', 'never');
+  git(repo, 'fetch', '-q', '--prune', 'origin');
+  spawnSync('git', ['symbolic-ref', '--delete', '-q', 'refs/remotes/origin/HEAD'], { cwd: repo, env: env() });
+  git(repo, 'checkout', '-q', '-b', 'develop');
+  git(repo, 'branch', '-q', '-D', 'main');
+  ok(run(repo, ['start', 'add a hello file']));
+  assert.match(theTask(repo).text(), /^- Into: develop$/m);
 });
 
 test('bindings: the script prints each operation at its step, with the target', (t) => {
@@ -655,7 +849,7 @@ test('memory: with a wiki, the jobs name it, and the result names a lesson', (t)
   git(repo, 'commit', '-q', '-m', 'wiki');
   git(repo, 'push', '-q', 'origin', 'main');
   const started = ok(run(repo, ['start', 'add a hello file']));
-  assert.match(started, /First read wiki\/index\.md and each page of wiki that matches the task\./);
+  assert.match(started, /2\. Read wiki\/index\.md and each page of wiki that matches the task\./);
   plan(repo);
   assert.match(ok(run(repo, ['next'])), /record it in wiki: change or add at most 1 page/);
   work(repo);
@@ -672,9 +866,43 @@ test('memory: with no wiki, no job names one, and a different backend is named w
   assert.doesNotMatch(started, /wiki|memory/i);
   const bound = makeRepo(t, { config: { check: 'node check.mjs', memory: { backend: 'notes app', target: 'the page Team memory' } } });
   const other = ok(run(bound.repo, ['start', 'add a hello file']));
-  assert.match(other, /First recall from the memory of this repository \(notes app, at the page Team memory\)/);
+  assert.match(other, /2\. Recall from the memory of this repository \(notes app, at the page Team memory\) what matches the task\./);
+  assert.match(other, /When you have no tool for this memory, say so to the user, and go on\./);
   plan(bound.repo);
-  assert.match(ok(run(bound.repo, ['next'])), /Record it in the memory \(notes app, at the page Team memory\) only after the user says yes\./);
+  const building = ok(run(bound.repo, ['next']));
+  assert.match(building, /Record it in the memory \(notes app, at the page Team memory\) only after the user says yes\./);
+  assert.match(building, /When no user answers, or you have no tool for this memory, write the lesson in "Summary"\./);
+});
+
+// The rule "The weakest agent" of AGENTS.md: a numbered list, each command in full, and what the script tests.
+test('each job is a numbered list that ends with a full command, and it says what the script tests', (t) => {
+  const { repo } = makeRepo(t);
+  const full = /^\d+\. .*[Rr]un: node "[^"]+flow\.mjs" next$/m;
+  const seen = [];
+  const look = (out) => {
+    const job = out.split('\nJOB\n')[1];
+    assert.ok(job, out);
+    assert.match(job, /^1\. /m);
+    assert.match(job, full);
+    assert.match(job, /^The script tests that .*$/m);
+    assert.doesNotMatch(job, /--force/);
+    seen.push(job);
+  };
+  look(ok(run(repo, ['start', 'add a hello file'])));
+  assert.match(seen.at(-1), /Each step names its file, by the path from the repository root, and what changes in it\./);
+  assert.match(seen.at(-1), /Write one line "Do not touch: <what>, because <reason>"/);
+  assert.match(seen.at(-1), /Write each one as a command with the result that means "done", when a command can show it\./);
+  plan(repo);
+  look(ok(run(repo, ['next'])));
+  work(repo, 'wrong\n');
+  look(run(repo, ['next']).stdout);
+  work(repo);
+  look(ok(run(repo, ['next'])));
+  assert.match(seen.at(-1), /When the change is long, run `git diff \S+ --stat` first/);
+  assert.match(seen.at(-1), /write only the 2 words "No findings\."/);
+  fill(repo, 'Review', '- hello.txt:1 is wrong.');
+  look(ok(run(repo, ['next'])));
+  assert.equal(seen.length, 5);
 });
 
 test('result: the script names the files to look at first, with no name of an agent program in its rule', (t) => {
@@ -699,8 +927,29 @@ test('result: the script names the files to look at first, with no name of an ag
   ok(run(repo, ['next']));
   fill(repo, 'Review', 'No findings.');
   ok(run(repo, ['next']));
-  const look = getSection(theTask(repo).text(), 'Result').match(/^- Look first: (.*)$/m)[1].split(', ');
+  const result = getSection(theTask(repo).text(), 'Result');
+  const look = result.match(/^- Look first: (.*)$/m)[1].split(', ');
   assert.deepEqual(look.sort(), ['.settings/agent.json', 'AGENTS.md', 'check.mjs']);
+  // The plan names hello.txt only. The script names each other changed file, with no model.
+  assert.deepEqual(result.match(/^- Not named in the plan: (.*)$/m)[1].split(', ').sort(), ['.settings/agent.json', 'AGENTS.md', 'README.md', 'check.mjs']);
+});
+
+test('result: the file of a check command with "./" is a file to look at first', { skip: process.platform === 'win32' }, (t) => {
+  const { repo } = makeRepo(t, { config: { check: './check.sh' } });
+  fs.writeFileSync(path.join(repo, 'check.sh'), '#!/bin/sh\ntest -f hello.txt\n', { mode: 0o755 });
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'check');
+  git(repo, 'push', '-q', 'origin', 'main');
+  ok(run(repo, ['start', 'add a hello file']));
+  plan(repo);
+  ok(run(repo, ['next']));
+  work(repo);
+  // The agent makes the check pass with no test.
+  fs.writeFileSync(path.join(repo, 'check.sh'), '#!/bin/sh\nexit 0\n');
+  ok(run(repo, ['next']));
+  fill(repo, 'Review', 'No findings.');
+  ok(run(repo, ['next']));
+  assert.match(getSection(theTask(repo).text(), 'Result'), /^- Look first: check\.sh$/m);
 });
 
 test('run record: one line for each check run and each state, and clean keeps it', (t) => {
@@ -755,20 +1004,27 @@ test('skill: the frontmatter has only the keys of the open standard', () => {
   assert.ok(text.split('\n').length <= 500);
 });
 
-test('skill: the folder names no agent program', () => {
+test('skill: the folder names no agent program, no model, and no provider of models', () => {
   const files = fs.readdirSync(skill, { recursive: true }).map((name) => path.join(skill, name)).filter((file) => fs.statSync(file).isFile());
   assert.ok(files.length >= 4);
+  const names = /claude|codex|opencode|gemini|cursor|copilot|aider|goose|\bamp\b|\bpi\b|anthropic|openai|\bgpt\b|sonnet|opus|haiku|llama|mistral|deepseek|qwen|ollama|openrouter|bedrock/i;
   for (const file of files) {
-    const found = fs.readFileSync(file, 'utf8').match(/claude|codex|opencode|gemini|cursor|copilot/i);
+    const found = fs.readFileSync(file, 'utf8').match(names);
     assert.equal(found, null, `${path.relative(skill, file)} names "${found?.[0]}"`);
   }
 });
 
-test('skill: the pages name only commands that the script has', () => {
+test('skill: the pages write each command in full, and only commands that the script has', () => {
   for (const page of ['SKILL.md', 'references/setup.md', 'references/capabilities.md']) {
     const text = fs.readFileSync(path.join(skill, page), 'utf8');
-    const named = new Set([...text.matchAll(/`flow ([a-z]+)/g)].map((match) => match[1]));
-    for (const name of named) assert.ok(Object.hasOwn(COMMANDS, name), `${page} names "flow ${name}", which the script does not have`);
-    if (page === 'SKILL.md') for (const name of ['start', 'next', 'approve', 'status', 'clean']) assert.ok(named.has(name), `SKILL.md does not name "flow ${name}"`);
+    // A bare `flow <command>` can run a different program with that name.
+    assert.doesNotMatch(text, /`flow [a-z]/, `${page} names a command with no path of the script`);
+    const named = new Set([...text.matchAll(/`node \.agents\/skills\/flow\/scripts\/flow\.mjs ([a-z]+)/g)].map((match) => match[1]));
+    for (const name of named) assert.ok(Object.hasOwn(COMMANDS, name), `${page} names the command "${name}", which the script does not have`);
+    if (page === 'SKILL.md') {
+      for (const name of ['start', 'next', 'approve', 'status', 'clean']) assert.ok(named.has(name), `SKILL.md does not name the command "${name}"`);
+      assert.match(text, /--ticket <id>/);
+      assert.match(text, /a line that starts with `WAIT`/);
+    }
   }
 });

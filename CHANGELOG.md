@@ -8,13 +8,21 @@ The next release is 0.1.0. It breaks each use of 0.0.1: Flow is now a skill, not
 
 ### Added
 
-- The skill folder `.agents/skills/flow`, in the open format of Agent Skills. It names no agent program, so each harness that reads skills can use it as it is.
+- The skill folder `.agents/skills/flow`, in the open format of Agent Skills. It names no agent program, no model, and no provider. It is made for each harness that reads skills, and it is tried in none yet.
 - The script commands `next`, `approve`, and `doctor`. `next` does the fixed work of a step and prints the next job with its full instruction.
 - One path: the agent reads the task and the code, and says if it makes a design. The user can say otherwise.
 - Capabilities: tickets, code host, memory, and fresh reader. The keys `tickets`, `host`, and `memory` of `.flow.json` bind them to a backend. Flow ships no backend.
 - The option `--ticket <id>` of `start`.
 - The states `planning` and `answering`.
-- A limit: after 3 failed checks in one step, the task is `blocked`.
+- A limit: after 3 failed checks in one step, the task is `blocked`. A failed check counts once for each change of the work.
+- A way out of `blocked`: after a change of the work or of "Summary", `next` tests the blocked step again.
+- The line `WAIT`: the script prints it when only the user can move the task on (a design that waits, a blocked task). It ends the loop of the agent.
+- Each job is a numbered list with each command in full. It says what the script tests, and what the script cannot test.
+- The plan names the file of each step, and each thing to leave alone as a line "Do not touch:". Each item of "Done when" is a command with its result, when a command can show it.
+- The line "Not named in the plan" in the section "Result": each changed file whose path is not in the plan.
+- The line "After the review" in the section "Result": each file that changed after the reader saw the change.
+- `doctor` tests git and its identity for a commit, and a push to `origin` as a dry run that sends nothing.
+- Each job that needs a right or a tool names the way by hand: the user runs a command in a terminal, opens the pull request, or opens a new session.
 
 ### Changed
 
@@ -27,6 +35,18 @@ The next release is 0.1.0. It breaks each use of 0.0.1: Flow is now a skill, not
 - The line "Look first" names no agent program. It names each changed file in a folder whose name starts with a dot.
 - A key of `.flow.json` that the script does not know stops each command.
 - The script prints what the remote answered to the push. It builds no address of a code host.
+- A review with no finding is only the 2 words "No findings.". A longer text with these words is refused.
+- Only the first word of "Summary" can block a task. A later line that starts with BLOCKED is plain text.
+- The section "Result" says that the script cannot test who wrote the review.
+- No job prints `clean <task> --force`. The help names it, for the user.
+- `start` refuses a git with no identity before it makes the branch. It prints a note when the fetch fails, and it asks `origin` for its default branch when the clone does not know it.
+- A commit that git refuses (a hook, a signing key) is one sentence with the answer of git. A file that cannot be written is one sentence, not a trace.
+- No git command of the script waits for a password. It fails, and the script says so.
+- A task file with CRLF line ends reads the same. The script writes it back with LF.
+- The skill folder can be a link to a folder outside the repository.
+- The script needs no minimum version of git any more: it uses no `git switch` and no `--path-format`.
+- `doctor` leaves no folder in the Git directory.
+- The description of the skill starts with "Use only when the user names Flow", so a harness that shows only its first words keeps the rule.
 
 ### Removed
 
