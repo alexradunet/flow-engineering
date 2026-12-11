@@ -385,6 +385,19 @@ test('status and clean: a squash merge is a merge', (t) => {
   assert.match(run(repo, ['status']).stdout, /merged\s+fake\s+run flow clean/);
   assert.match(run(repo, ['clean']).stdout, new RegExp(`Removed ${task.slug}`));
   assert.ok(!fs.existsSync(task.tree));
+
+  // Work that came after the squash is not merged: the task stays.
+  const late = makeRepo(t);
+  assert.equal(run(late.repo, ['start', 'add a hello file']).status, 0);
+  const open = theTask(late.repo);
+  git(late.repo, 'merge', '-q', '--squash', `flow/${open.slug}`);
+  git(late.repo, 'commit', '-q', '-m', 'add a hello file (squash)');
+  git(late.repo, 'push', '-q', 'origin', 'main');
+  fs.writeFileSync(path.join(open.tree, 'hello.txt'), 'hello again\n');
+  git(open.tree, 'commit', '-q', '-am', 'a fix after the merge');
+  assert.match(run(late.repo, ['status']).stdout, new RegExp(`${open.slug}\\s+ready`));
+  assert.match(run(late.repo, ['clean']).stdout, /Nothing to remove/);
+  assert.ok(fs.existsSync(open.tree));
 });
 
 function setConfig(repo, change) {
@@ -408,6 +421,17 @@ test('command line: a wrong option or command is an error, and starts nothing', 
   const bogus = run(repo, ['bogus']);
   assert.equal(bogus.status, 1);
   assert.match(bogus.stderr, /unknown command "bogus"/);
+  // A name that each object has is not a command, and one hyphen is also a typing mistake.
+  assert.equal(run(repo, ['constructor']).status, 1);
+  const oneHyphen = run(repo, ['start', 'add a hello file', '-harness', 'fake']);
+  assert.equal(oneHyphen.status, 1);
+  assert.match(oneHyphen.stderr, /unknown option "-harness"/);
+  assert.ok(!fs.existsSync(`${repo}.worktrees`));
+  assert.deepEqual(parseArgs(['--check', 'x', '--', '--json', '-v'], ['check']), { _: ['--json', '-v'], check: 'x' });
+  assert.deepEqual(parseArgs(['- fix the list'], []), { _: ['- fix the list'] });
+  const noTask = run(repo, ['clean', 'no-such-task', '--force']);
+  assert.equal(noTask.status, 1);
+  assert.match(noTask.stderr, /no task has the name "no-such-task"/);
   assert.deepEqual(parseArgs(['a task', '--check', '', '--no-push'], ['check', 'no-push']), { _: ['a task'], check: '', noPush: true });
 });
 
@@ -438,11 +462,38 @@ test('start: a harness program that is not on the PATH stops before the branch',
   assert.equal(git(repo, 'branch', '--list', 'flow/*'), '');
 });
 
+test('start: a harness that is a path in the repository works from a subfolder', (t) => {
+  const { repo } = makeRepo(t);
+  fs.mkdirSync(path.join(repo, 'tools'));
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'keep.txt'), 'x\n');
+  fs.writeFileSync(path.join(repo, 'tools', 'agent.sh'), `#!/bin/sh\nexec node "${fake}" "$@"\n`, { mode: 0o755 });
+  setConfig(repo, { harnesses: { rel: ['./tools/agent.sh', '{prompt}'], lost: ['./tools/none.sh', '{prompt}'] } });
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'add a local agent');
+  git(repo, 'push', '-q', 'origin', 'main');
+  const result = run(path.join(repo, 'src'), ['start', 'add a hello file', '--harness', 'rel']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const lost = run(path.join(repo, 'src'), ['start', 'add a second file', '--harness', 'lost']);
+  assert.equal(lost.status, 1);
+  assert.match(lost.stderr, /needs the program "\.\/tools\/none\.sh", and it is not there/);
+});
+
 test('start: a failed agent run prints the end of its log', (t) => {
   const { repo } = makeRepo(t);
   const result = run(repo, ['start', 'add a hello file'], 'crash');
   assert.equal(result.status, 2);
   assert.match(result.stdout, /writer ended with exit code 3\. The end of its log:\n(.*\n)*.*BLOCKED, and stop\./);
+
+  // A second run that writes nothing does not show the log of the first run.
+  const again = makeRepo(t);
+  setConfig(again.repo, { harnesses: { fake: ['node', fake, '{prompt}'], silent: ['sh', '-c', 'exit 9', '{prompt}'] } });
+  assert.equal(run(again.repo, ['design', 'add a greeting']).status, 0);
+  const { slug } = theTask(again.repo);
+  assert.equal(run(again.repo, ['build', slug], 'builder-crash').status, 2);
+  const silent = run(again.repo, ['build', slug, '--harness', 'silent']);
+  assert.equal(silent.status, 2);
+  assert.match(silent.stdout, /writer ended with exit code 9\. The end of its log:\n\s+\(the log is empty\)/);
 });
 
 test('start: the notes on a missing check and on local work', (t) => {
@@ -484,6 +535,10 @@ test('setup: the command runs in the new worktree, and it can write only ignored
   setConfig(broken.repo, { setup: 'echo no packages >&2; exit 7' });
   assert.equal(run(broken.repo, ['start', 'add a hello file']).status, 2);
   assert.match(theTask(broken.repo).text, /FAILED: the setup command `echo no packages >&2; exit 7` failed:\n\nno packages/);
+  const record = fs.readFileSync(path.join(broken.repo, '.git', 'flow', 'runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(record.map((line) => [line.role ?? line.state, line.exit]), [['setup', 7], ['failed', undefined]]);
+  // A task with a setup that failed can be removed.
+  assert.match(run(broken.repo, ['clean', theTask(broken.repo).slug, '--force']).stdout, /Removed/);
 });
 
 test('result: the driver names the files to look at first', (t) => {
@@ -494,6 +549,18 @@ test('result: the driver names the files to look at first', (t) => {
   const plain = makeRepo(t);
   assert.equal(run(plain.repo, ['start', 'add a hello file']).status, 0);
   assert.doesNotMatch(getSection(theTask(plain.repo).text, 'Result'), /Look first/);
+
+  // A test that left, a test that moved out of the test folder, and the file of the check command.
+  for (const [mode, line] of [['drops-test', '- Look first: tests/a.test.mjs (deleted)'], ['moves-test', '- Look first: check.mjs, tests/a.test.mjs -> old/a.mjs']]) {
+    const old = makeRepo(t);
+    fs.mkdirSync(path.join(old.repo, 'tests'));
+    fs.writeFileSync(path.join(old.repo, 'tests', 'a.test.mjs'), '// a test that is long enough for git to see that the file moved\n');
+    git(old.repo, 'add', '-A');
+    git(old.repo, 'commit', '-q', '-m', 'add a test');
+    git(old.repo, 'push', '-q', 'origin', 'main');
+    assert.equal(run(old.repo, ['start', 'add a hello file'], mode).status, 0);
+    assert.ok(getSection(theTask(old.repo).text, 'Result').split('\n').includes(line), getSection(theTask(old.repo).text, 'Result'));
+  }
 });
 
 test('run record: one line for each run, and clean keeps it', (t) => {

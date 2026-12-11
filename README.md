@@ -12,11 +12,11 @@ For work that is not clear, you design with an agent first, and a fresh agent te
 
 The files remember (the task file and the wiki), and each agent run starts fresh. This is the Elephant-Goldfish model of Dave Rensin.
 
-> ⚠️ An agent that Flow starts runs with the rights of your user, and Flow adds no sandbox. The merge protects `main`. It does not protect your machine or your secrets. Use Flow in a repository that you trust, with a task that you wrote.
+> ⚠️ An agent that Flow starts runs with the rights of your user and with no sandbox from Flow, so the merge protects only `main`, not your machine or your secrets.
 
 ## 📥 Install
 
-Flow is one script with no dependency. It needs Node 20 or later, git, and one agent harness that is logged in: Claude Code or Pi. Each other harness is one setting ([docs/flow.md](docs/flow.md)). It runs on Linux and macOS.
+Flow is one script with no dependency. It needs Node 20 or later, git with your `user.name` and `user.email` set, and one agent harness that is logged in: Claude Code or Pi. Each other harness is one setting ([docs/flow.md](docs/flow.md)). It runs on Linux and macOS.
 
 **One file from a release.** You can read the whole tool before you run it.
 
@@ -42,14 +42,14 @@ The npm package `flow-bin` (a type checker) also installs a command with the nam
 
 ## 🚀 Quick start
 
-This makes a new repository and runs one small task in it. The run uses your harness, so it uses your plan or your credit.
+This makes a new repository and runs one small task in it. The run uses your harness, so it uses your plan or your credit. It takes about 1 minute.
 
 ```bash
-mkdir hello && cd hello && git init
+mkdir hello && cd hello && git init -b main
 flow start "Add a file hello.txt with the word hello." --check "test -f hello.txt"
 ```
 
-Flow prints `READY` and the path of the worktree. The branch is `flow/<date>-<words>`. Then:
+Flow prints the name of the task, `<date>-<words>`, and at the end `READY`. The branch of the task is `flow/<task>`. Then:
 
 ```bash
 flow status                 # the task, its state, and your next step
@@ -58,7 +58,9 @@ git merge flow/<task>       # in a repository with a remote, you merge the pull 
 flow clean                  # remove the worktree and the branch of the merged task
 ```
 
-In a repository with a remote `origin`, Flow pushes the branch and prints the text for the pull request. Flow calls no code host and needs no `gh`.
+Each task adds one file, `tasks/<task>.md`, that tells what was asked and what was done. It is merged with the change. In a repository with no commit, Flow makes an empty first commit with the name `Start`.
+
+In a repository with a remote `origin`, Flow pushes the branch. The lines `Title` and `Body` that it prints are the text for the pull request. Flow calls no code host and needs no `gh`.
 
 ## 🧭 Pick your path
 
@@ -84,9 +86,10 @@ Google publishes a plugin for the same model: [elephant-goldfish-model](https://
 
 ## 🗑️ Uninstall
 
-1. In each repository, run `flow status`. Remove each task that is left with `flow clean <task> --force`.
+1. In each repository, run `flow status`. Remove each task that is left with `flow clean <task> --force`. This also removes a branch that is not merged, with its work.
 2. Remove the folder `flow` in the Git directory of the repository (`.git/flow`): the logs and the run record.
-3. Remove the script and its link, or the alias.
+3. Remove the folder `<repository>.worktrees`, which is empty now.
+4. Remove the script and its link, or the alias.
 
 Flow writes nothing outside the repository, its folder `<repository>.worktrees`, and its Git directory.
 

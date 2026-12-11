@@ -27,20 +27,21 @@ export const HARNESSES = {
   pi: { run: ['pi', '-p', '--approve', '{prompt}'], chat: ['pi', '--approve', '{prompt}'] },
 };
 
-// The files that a person reads first in a diff: tests, the settings of the check, CI, the instructions of
-// the agents, and lockfiles.
+// The files that a person reads first in a diff: tests, the settings of the build and of the check, CI and
+// hooks, the instructions of the agents, and lockfiles. The list is by file name, so it is not complete.
 const LOOK_FIRST = [
-  /(^|\/)(tests?|__tests__|specs?)\//,
-  /[._-](test|spec)\.[^/]+$/,
-  /(^|\/)test_[^/]+$/,
-  /(^|\/)\.(github|gitlab|forgejo|circleci)\//,
-  /(^|\/)\.gitlab-ci\.yml$/,
-  /(^|\/)(AGENTS|CLAUDE)\.md$/,
-  /(^|\/)\.(claude|pi|codex|opencode|cursor)\//,
-  /^\.flow\.json$/,
-  /(^|\/)(package\.json|tsconfig[^/]*\.json|pyproject\.toml|Makefile|flake\.nix)$/,
-  /(^|\/)[^/]*(eslint|prettier|biome|jest|vitest)[^/]*$/,
-  /(^|\/)([^/]*\.lock|[^/]*-lock\.(json|yaml)|go\.sum)$/,
+  /(^|\/)(tests?|__tests__|specs?|e2e|cypress|__snapshots__|testdata)\//i,
+  /[._-](test|spec)s?\.[^/]+$/i,
+  /(^|\/)(test_[^/]+|conftest\.py)$/i,
+  /Tests?\.[a-z]+$/,
+  /(^|\/)\.(github|gitlab|forgejo|gitea|circleci|buildkite|husky)\//,
+  /(^|\/)(\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|Jenkinsfile|\.pre-commit-config\.yaml)$/,
+  /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$/,
+  /(^|\/)\.(claude|pi|codex|opencode|cursor|agents)\//,
+  /(^|\/)(\.flow\.json|\.mcp\.json|\.cursorrules|opencode\.json)$/,
+  /(^|\/)(package\.json|tsconfig[^/]*\.json|pyproject\.toml|setup\.cfg|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(\.kts)?|Gemfile|Makefile|Justfile|flake\.nix)$/,
+  /(^|\/)\.?(eslint|prettier|biome|jest|vitest|playwright|mocha|pytest|tox|mypy|ruff)(rc)?(\.[^/]*)?$/i,
+  /(^|\/)([^/]*\.lockb?|[^/]*-lock\.(json|yaml)|[^/]*\.lock\.(json|hcl)|go\.sum|npm-shrinkwrap\.json|gradle\.lockfile|Package\.resolved)$/,
 ];
 
 const SECTIONS = ['Ask', 'Plan', 'Done when', 'Goldfish', 'Summary', 'Review', 'Result'];
@@ -71,18 +72,19 @@ function record(logDir, entry) {
 }
 
 // The program of a harness must be on the PATH before a task gets its branch.
-function needProgram(name, config) {
+// A command with a folder in it is a path: a relative one is a file of the repository.
+function needProgram(name, config, root) {
   const [command] = harnessArgv(name, '', config);
-  const places = command.includes(path.sep) ? [''] : (process.env.PATH ?? '').split(path.delimiter);
+  const places = command.includes(path.sep) ? [root] : (process.env.PATH ?? '').split(path.delimiter);
   const found = places.some((place) => {
     try {
-      fs.accessSync(path.join(place, command), fs.constants.X_OK);
-      return fs.statSync(path.join(place, command)).isFile();
+      fs.accessSync(path.resolve(place, command), fs.constants.X_OK);
+      return fs.statSync(path.resolve(place, command)).isFile();
     } catch {
       return false;
     }
   });
-  if (!found) fail(`the harness "${name}" needs the program "${command}", and it is not on the PATH. Install it, or set "harnesses" in .flow.json.`);
+  if (!found) fail(`the harness "${name}" needs the program "${command}", and it is not ${command.includes(path.sep) ? 'there' : 'on the PATH'}. Install it, or set "harnesses" in .flow.json.`);
 }
 
 function git(args, cwd, { allowFail = false } = {}) {
@@ -333,6 +335,7 @@ function runAgent({ role, harness, prompt, cwd, logDir, minutes, config }) {
   const [command, ...args] = harnessArgv(harness, prompt, config);
   const log = path.join(logDir, `${role}.log`);
   const fd = fs.openSync(log, 'a');
+  const before = fs.fstatSync(fd).size;
   console.log(`  ${role} (${harness}) works. Log: ${log}`);
   const started = Date.now();
   const result = spawnSync(command, args, {
@@ -352,7 +355,7 @@ function runAgent({ role, harness, prompt, cwd, logDir, minutes, config }) {
   else if (result.status !== 0) why = `${role} ended with exit code ${result.status}`;
   if (why) {
     // The end of the log is often the whole answer: a login that ended, a rate limit, a wrong option.
-    const end = fs.readFileSync(log, 'utf8').trim().split('\n').slice(-15).join('\n    ');
+    const end = fs.readFileSync(log).subarray(before).toString('utf8').trim().split('\n').slice(-15).join('\n    ');
     console.log(`  ${why}. The end of its log:\n    ${end || '(the log is empty)'}`);
     return { ok: false, why, log };
   }
@@ -449,11 +452,14 @@ const COMMANDS = { start: WORK_OPTIONS, design: WORK_OPTIONS, build: WORK_OPTION
 
 export function parseArgs(argv, allowed) {
   const options = { _: [] };
+  let text = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '-h' || arg === '--help') options.help = true;
-    else if (!arg.startsWith('--')) options._.push(arg);
-    else if (!allowed.includes(arg.slice(2))) {
+    // After "--", and with a space in it, an argument is task text, also when it starts with "-".
+    if (text || !arg.startsWith('-') || /\s/.test(arg)) options._.push(arg);
+    else if (arg === '--') text = true;
+    else if (arg === '-h' || arg === '--help') options.help = true;
+    else if (!arg.startsWith('--') || !allowed.includes(arg.slice(2))) {
       const list = allowed.length ? `It takes: ${allowed.map((name) => `--${name}`).join(', ')}` : 'It takes no option';
       throw new Error(`unknown option "${arg}". ${list}.`);
     } else if (arg === '--no-push') options.noPush = true;
@@ -505,8 +511,8 @@ function create(options, state) {
   const writer = options.harness ?? config.harness ?? 'claude';
   const reviewer = options.reviewer ?? config.reviewer ?? writer;
   const check = options.check ?? config.check ?? defaultCheck(root);
-  needProgram(writer, config);
-  needProgram(reviewer, config);
+  needProgram(writer, config, root);
+  needProgram(reviewer, config, root);
 
   const hasOrigin = git(['remote', 'get-url', 'origin'], root, { allowFail: true }).ok;
   if (hasOrigin) git(['fetch', '-q', 'origin'], root, { allowFail: true });
@@ -556,7 +562,7 @@ function open(options, states) {
   const { slug } = found;
   if (driverAlive(root, slug)) fail(`a driver of ${slug} runs now. Wait for it, or see: flow status`);
   const config = readConfig(root);
-  for (const name of [options.harness, options.reviewer]) if (name) needProgram(name, config);
+  for (const name of [options.harness, options.reviewer]) if (name) needProgram(name, config, root);
 
   const relFile = path.join(config.dir ?? 'tasks', `${slug}.md`);
   const file = path.join(found.tree, relFile);
@@ -573,6 +579,7 @@ function open(options, states) {
   if (options.reviewer) setField(file, 'Reviewer', options.reviewer);
   if (options.check !== undefined) setField(file, 'Check', options.check || 'none');
   const text = fs.readFileSync(file, 'utf8');
+  for (const name of ['Writer', 'Reviewer']) needProgram(getField(text, name), config, root);
   const check = getField(text, 'Check');
   const task = context(root, slug, {
     ask: getSection(text, 'Ask'),
@@ -668,16 +675,17 @@ function build(task, options, approved) {
   // 4. Hand over: one page for the person who merges.
   const lines = [
     `- Check: ${result.ran ? `\`${check}\` passes (the driver ran it).` : 'no check command. The review is the only check.'}`,
-    `- Review: ${findings} finding(s). The section "Review" has each one with its answer.`,
+    `- Review: ${findings} finding(s).${findings ? ' The section "Review" has each one with its answer.' : ''}`,
     `- Change: ${git(['diff', '--shortstat', `${base}...HEAD`], tree).out}`,
   ];
   if (approved) lines.unshift('- Design: the user approved the plan before the work. A fresh reader tested it (section "Goldfish").');
   // The driver writes this line from the diff, with no model: an agent cannot leave a file out of it.
-  const look = git(['diff', '--name-status', `${base}...HEAD`], tree)
+  const checkWords = check.split(/\s+/);
+  const look = git(['-c', 'core.quotePath=false', 'diff', '--name-status', `${base}...HEAD`], tree)
     .out.split('\n')
     .map((line) => line.split('\t'))
-    .filter(([, ...names]) => names.some((name) => name !== relFile && LOOK_FIRST.some((pattern) => pattern.test(name))))
-    .map(([kind, ...names]) => `${names.at(-1)}${kind === 'D' ? ' (deleted)' : ''}`);
+    .filter(([, ...names]) => names.some((name) => name !== relFile && (checkWords.includes(name) || LOOK_FIRST.some((pattern) => pattern.test(name)))))
+    .map(([kind, ...names]) => `${names.join(' -> ')}${kind === 'D' ? ' (deleted)' : ''}`);
   if (look.length) lines.push(`- Look first: ${look.join(', ')}`);
   // Read it again: a task such as "flow map" can make the wiki.
   if (task.hasWiki()) {
@@ -803,11 +811,15 @@ function tasks(root) {
   return list;
 }
 
-// A squash merge leaves no commit of the branch in the default branch, but it leaves the task file there.
+// A squash merge leaves no commit of the branch in the default branch, but it leaves the task file there. The
+// task is merged only when that file is the same as on the branch, and the branch has no later commit.
 function merged(root, task) {
   const base = baseRef(root);
   if (git(['merge-base', '--is-ancestor', task.branch, base], root, { allowFail: true }).ok) return true;
-  return git(['cat-file', '-e', `${base}:${readConfig(root).dir ?? 'tasks'}/${task.slug}.md`], root, { allowFail: true }).ok;
+  const file = `${readConfig(root).dir ?? 'tasks'}/${task.slug}.md`;
+  const blob = (ref) => git(['rev-parse', '--verify', '--quiet', `${ref}:${file}`], root, { allowFail: true }).out;
+  if (!blob(base) || blob(base) !== blob(task.branch)) return false;
+  return git(['log', '-1', '--format=%H', task.branch, '--', file], root).out === git(['rev-parse', task.branch], root).out;
 }
 
 function driverAlive(root, slug) {
@@ -852,6 +864,7 @@ function clean(options) {
   const root = mainRoot(process.cwd());
   git(['fetch', '-q', 'origin'], root, { allowFail: true });
   const only = options._[0];
+  if (only && !tasks(root).some((task) => task.slug === only)) fail(`no task has the name "${only}". See the names with: flow status`);
   let count = 0;
   for (const task of tasks(root)) {
     if (only && task.slug !== only) continue;
@@ -900,7 +913,7 @@ if (isMain) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === '--version') console.log(`flow ${VERSION} (node ${process.version})`);
   else if (command === undefined || ['help', '-h', '--help'].includes(command)) console.log(HELP);
-  else if (!COMMANDS[command]) fail(`unknown command "${command}". See: flow --help`);
+  else if (!Object.hasOwn(COMMANDS, command)) fail(`unknown command "${command}". See: flow --help`);
   else {
     let options;
     try {

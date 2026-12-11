@@ -21,7 +21,8 @@ The first release.
 
 - An option or a command that Flow does not know is an error with exit code 1.
 - Flow tests that the program of each harness is on the PATH before it makes the branch.
-- `flow status` and `flow clean` find a squash merge.
+- `flow status` and `flow clean` find a squash merge: the default branch has the same task file, and the branch has no later commit.
+- `flow clean <task>` with a name that is no task is an error.
 - The writer stops with `BLOCKED` and its questions when the task can be read in 2 ways, and it writes each other assumption in "Plan".
 - The writer does not weaken the check: the tests, their settings, and the check command. It can correct a test that is wrong, with the reason in "Summary".
 - The reviewer reports defects of behavior only, the most serious first, at most 5. It does not trust the Summary or code comments.

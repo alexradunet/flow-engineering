@@ -64,7 +64,7 @@ Run a task in its own terminal. For 2 tasks at the same time, use 2 terminals.
 
 A task starts from the default branch of `origin`, after a fetch. A commit that you did not push is not in the task. Flow prints a note when your checkout has such work.
 
-An option or a command that Flow does not know is an error, so a typing mistake starts no run. `flow --help` and `flow <command> --help` print the help.
+An option or a command that Flow does not know is an error, so a typing mistake starts no run. For a task text of one word that starts with a hyphen, put `--` before it. `flow --help` and `flow <command> --help` print the help.
 
 To get the command `flow`, see "Install" in the [README](../README.md).
 
@@ -82,7 +82,7 @@ Each task has one Markdown file in its branch: `tasks/<date>-<words>.md`. It is 
 | Review | The reviewer, then the builder | Each finding, with "Fixed" or "Rejected" and a reason |
 | Result | The driver | The check result, the count of findings, the size of the change, the wiki pages that changed, and the files to look at first |
 
-**Look first.** The driver reads the diff and names each changed file of these kinds in the line "Look first": tests, the settings of the check (for example `package.json`, a linter or type setting), CI files, the instructions of the agents (`AGENTS.md`, `CLAUDE.md`, the settings folder of a harness, `.flow.json`), and lockfiles. No model writes this line, so an agent cannot leave a file out of it. The line is absent when no such file changed.
+**Look first.** The driver reads the diff and names each changed file of these kinds in the line "Look first": tests, the settings of the check (for example `package.json`, a linter or type setting), CI files, the instructions of the agents (`AGENTS.md`, `CLAUDE.md`, the settings folder of a harness, `.flow.json`), and lockfiles. It also names the file of the check command, a deleted file as `(deleted)`, and a moved file as `old -> new`. No model writes this line. The list is by file name, so it is not complete: it tells you where to start, not where to stop. The line is absent when no such file changed.
 
 The worktree of a task is the folder `<repository>.worktrees/<task>`, next to the repository. The logs of the agents and of the check are in the folder `flow/<task>` of the Git directory.
 
@@ -116,7 +116,7 @@ With no `wiki/index.md`, Flow does not name a wiki. To start a memory by hand, a
 
 | State | Meaning | Your step |
 |---|---|---|
-| `merged` | The branch of the task is in the default branch. | Run `flow clean`. |
+| `merged` | The branch of the task is in the default branch. After a squash merge: the default branch has the same task file, and the branch has no later commit. | Run `flow clean`. |
 | `stopped` | The task was not done, and its driver does not run any more. | For a design that you approved, run `flow build <task>` again. For other work, run `flow clean <task> --force`, then start the task again. |
 
 Nothing is pushed for a design, or for a `blocked` or `failed` task. When the fresh reader of a design fails, the design is kept, and `flow design <task>` runs the reader again.
@@ -145,7 +145,7 @@ flow start "<task>" --harness pi --reviewer claude
 | `claude` | `claude -p "<prompt>" --permission-mode auto` | `claude "<prompt>"` | Both run with Flow on 2026-12-10, with Claude Code 2.1.316 |
 | `pi` | `pi -p --approve "<prompt>"` | `pi --approve "<prompt>"` | The headless run was run with Flow on 2026-12-10, with Pi 1.4.0. The session was not run. |
 
-Flow has a default only for a harness that was run with it. A harness needs only 2 things: a command that takes a prompt and ends, and the rights to edit files and run commands in a folder. To add or change a harness, set `harnesses` in `.flow.json`: a list is the command for both forms, and an object can have the keys `run` and `chat`.
+Flow has a default only for a harness whose headless run was run with it. A harness needs only 2 things: a command that takes a prompt and ends, and the rights to edit files and run commands in a folder. To add or change a harness, set `harnesses` in `.flow.json`: a list is the command for both forms, and an object can have the keys `run` and `chat`.
 
 For example, this adds Codex CLI. The command comes from its documentation, and it was not run with Flow:
 
@@ -153,7 +153,7 @@ For example, this adds Codex CLI. The command comes from its documentation, and 
 { "harnesses": { "codex": { "run": ["codex", "exec", "--sandbox", "workspace-write", "{prompt}"], "chat": ["codex", "{prompt}"] } } }
 ```
 
-Before a task gets its branch, Flow tests that the program of each harness is on the PATH. It does not test the login: a login that ended shows in the end of the log, which Flow prints when a run fails.
+Before a task gets its branch, Flow tests that the program of each harness is on the PATH. A command with a folder in it, such as `./tools/agent.sh`, is a file of the repository. It does not test the login: a login that ended shows in the end of the log, which Flow prints when a run fails.
 
 ## ⚙️ Settings
 
@@ -189,11 +189,15 @@ flow start "<task>" --check "nix flake check"
 flow start "<task>" --check "terraform validate && terraform plan -input=false"
 ```
 
+Terraform needs an initialized folder, and a new worktree has none. Add `"setup": "terraform init -input=false"` to `.flow.json`.
+
 **A wiki that stays true.** Run this as an ordinary task from time to time:
 
 ```bash
 flow start "Check each page in wiki/ against the code. Correct or delete what is false. Change no code."
 ```
+
+When each page is true, the agent changes no file, and the task ends with the state `failed` and the reason "the writer changed no file". That result is good: remove the task with `flow clean <task> --force`.
 
 **A spend limit or a fixed model for Claude Code.** Change its command in `.flow.json`. By the documentation of Claude Code, a run that reaches the limit ends with an error. The task then gets the state `failed`.
 
@@ -203,7 +207,7 @@ flow start "Check each page in wiki/ against the code. Correct or delete what is
 
 ## 🧾 The run record
 
-The file `flow/runs.jsonl` in the Git directory gets one JSON line for each agent run, each check run, and each end of a task: the time, the task, the role, the harness, the exit code, the seconds, and the state. `flow clean` keeps this file. Flow sends it nowhere.
+The file `flow/runs.jsonl` in the Git directory gets one JSON line for each headless agent run, each setup run, each check run, and each end of a step with a state (`ready`, `failed`, `blocked`, or `designed`). A line has the time, the task, the role, the harness, the exit code, and the seconds, or the state. A design session writes no line. `flow clean` keeps this file. Flow sends it nowhere.
 
 After some weeks, it tells you how often Flow works for you:
 

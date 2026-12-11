@@ -24,7 +24,7 @@ This repository holds Flow: one script that drives coding agents. One task is on
 - Each agent run starts fresh. What must survive is in the task file or in the wiki.
 - An agent that only reads (a reviewer, a fresh reader, a design session) can change only its own sections of the task file.
 - A harness is one command with a prompt. Put nothing in the tool that only one harness can do.
-- A harness gets a default command only after a real run with this tool.
+- A harness gets a default command only after a real headless run with this tool.
 - Prefer to remove a part over adding one. The tool must fit in the mind of one developer.
 
 ## ✍️ Text
