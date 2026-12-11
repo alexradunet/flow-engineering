@@ -12,6 +12,33 @@ For work that is not clear, you design with an agent first, and a fresh agent te
 
 The files remember (the task file and the wiki), and each agent run starts fresh. This is the Elephant-Goldfish model of Dave Rensin.
 
+## 🗺️ The whole flow
+
+A box with `flow` in it is a command that you type. Each other box is done for you.
+
+```mermaid
+flowchart TD
+  task["You: write the task in 1 to 3 sentences"] --> clear{"Is the task clear,<br/>and cheap to get wrong?"}
+
+  clear -- "yes" --> start["flow start #quot;task#quot;"]
+  clear -- "no" --> design["flow design #quot;task#quot;<br/>You and an agent write the design"]
+
+  design --> fish["Fresh agent: reads the design<br/>and writes its questions"]
+  fish --> good{"You: is the design good?"}
+  good -- "no: flow design #lt;task#gt;" --> design
+  good -- "yes: flow build #lt;task#gt;" --> build
+
+  start --> build["Agent: builds in its own worktree"]
+  build --> check{"Driver: runs your tests"}
+  check -- "fail: one more run" --> build
+  check -- "pass" --> review["Fresh agent: reviews the change.<br/>The first agent answers each finding."]
+  review --> ready["READY: the driver pushed the branch"]
+  ready --> merge["You: read the pull request and merge"]
+  merge --> clean["flow clean"]
+```
+
+At any time, `flow status` lists each task with its state and your next step. A task that ends with `BLOCKED` or `FAILED` has the reason in its task file.
+
 > ⚠️ An agent that Flow starts runs with the rights of your user and with no sandbox from Flow, so the merge protects only `main`, not your machine or your secrets.
 
 ## 📥 Install
